@@ -113,7 +113,7 @@ npm run build
 - **Health Check Path**: `/api/health`
 - **Required Env Vars**:
   - `GEMINI_API_KEY` (secret, set in Render Dashboard)
-  - `GEMINI_MODEL` (e.g., `gemini-2.5-flash`)
+  - `GEMINI_MODEL` (e.g., `gemini-3.5-flash-lite`)
   - `GEMINI_EMBEDDING_MODEL` (`gemini-embedding-001`)
   - `FRONTEND_ORIGINS` (your deployed Vercel URL, e.g. `https://research-pilot.vercel.app`)
 - **Storage Note**: Render's free tier (`plan: free` in `render.yaml`) uses an **ephemeral filesystem** — uploaded PDFs, SQLite, and ChromaDB data reset on redeploy or spin-down. For persistent storage on Render, upgrade to a paid web service plan with a Persistent Disk mounted (e.g. `/var/data`) and point `DATABASE_URL`, `UPLOAD_DIR`, and `VECTOR_STORE_DIR` to that mount.

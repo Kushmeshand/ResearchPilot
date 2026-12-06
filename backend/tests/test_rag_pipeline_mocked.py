@@ -220,7 +220,7 @@ def test_pdf_upload_mcp_processing_ocr_detection_rag_and_delete(tmp_path: Path) 
         mcp_python_executable=sys.executable,
         mcp_auto_connect=True,
         gemini_api_key="test-key",
-        gemini_model="gemini-2.5-flash",
+        gemini_model="gemini-3.5-flash-lite",
         gemini_embedding_model="gemini-embedding-001",
         max_upload_size_mb=1,
     )

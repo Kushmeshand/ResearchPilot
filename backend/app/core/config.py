@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     mcp_citation_module: str = Field(default="mcp_servers.citation.src.server")
 
     gemini_api_key: str | None = Field(default=None)
-    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_model: str = Field(default="gemini-3.5-flash-lite")
     gemini_embedding_model: str = Field(default="gemini-embedding-001")
     gemini_timeout_seconds: float = Field(default=60.0, gt=0)
     gemini_max_tool_rounds: int = Field(default=5, ge=1, le=20)

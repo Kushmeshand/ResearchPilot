@@ -147,7 +147,7 @@ async def test_adapter_simple_text_generation_mocked(tmp_path: Path) -> None:
         database_url=f"sqlite:///{tmp_path / 'db' / 'simple.db'}",
         upload_dir=str(tmp_path / "uploads"),
         gemini_api_key="test-key",
-        gemini_model="gemini-2.5-flash",
+        gemini_model="gemini-3.5-flash-lite",
     )
     fake_gen = _FakeGeminiGenerator([_make_text_response("MCP decouples tools from LLM hosts.")])
     adapter = GeminiMCPAdapter(settings=settings, mcp_client=None, generator=fake_gen)
@@ -176,7 +176,7 @@ async def test_adapter_multi_round_real_mcp_tool_calling_with_mocked_gemini(tmp_
             openalex_base_url=openalex_url,
             mcp_python_executable=sys.executable,
             gemini_api_key="test-key",
-            gemini_model="gemini-2.5-flash",
+            gemini_model="gemini-3.5-flash-lite",
             gemini_max_tool_rounds=5,
         )
         specs = build_default_server_specs(settings)
@@ -290,7 +290,7 @@ def test_chat_endpoint_persists_history_and_handles_missing_key(tmp_path: Path) 
         mcp_python_executable=sys.executable,
         mcp_auto_connect=True,
         gemini_api_key="test-key",
-        gemini_model="gemini-2.5-flash",
+        gemini_model="gemini-3.5-flash-lite",
     )
     app = create_app(settings=settings)
     app.state.gemini_generator = _FakeGeminiGenerator(

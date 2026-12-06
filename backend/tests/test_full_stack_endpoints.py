@@ -185,7 +185,7 @@ def test_discovery_citation_comparison_analysis_and_dashboard(tmp_path: Path) ->
             mcp_python_executable=sys.executable,
             mcp_auto_connect=True,
             gemini_api_key="test-key",
-            gemini_model="gemini-2.5-flash",
+            gemini_model="gemini-3.5-flash-lite",
         )
         app = create_app(settings=settings)
         app.state.embedding_client = _DeterministicEmbedClient()
