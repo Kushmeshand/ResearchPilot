@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 *.pem
 *.key
 credentials.json
@@ -38,6 +41,7 @@ node_modules/
 frontend/dist/
 frontend/build/
 frontend/.vite/
+.vercel/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

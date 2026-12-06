@@ -24,15 +24,29 @@ def _get_client() -> OpenAlexClient:
 
 
 @mcp.tool()
-async def search_papers(query: str, limit: int = 5, page: int = 1) -> dict[str, Any]:
-    """Search OpenAlex for research papers matching a query string.
+async def search_papers(
+    query: str,
+    limit: int = 5,
+    page: int = 1,
+    author: str | None = None,
+    year: int | None = None,
+) -> dict[str, Any]:
+    """Search OpenAlex for research papers matching a query, optional author, and optional year.
 
     Args:
         query: Search keywords or title phrase.
         limit: Number of results per page (1 to 25).
         page: 1-based result page index.
+        author: Optional author name filter.
+        year: Optional publication year filter.
     """
-    return await _get_client().search_papers(query=query, limit=limit, page=page)
+    return await _get_client().search_papers(
+        query=query,
+        limit=limit,
+        page=page,
+        author=author,
+        year=year,
+    )
 
 
 @mcp.tool()

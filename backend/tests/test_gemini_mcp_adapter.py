@@ -219,7 +219,7 @@ async def test_adapter_multi_round_real_mcp_tool_calling_with_mocked_gemini(tmp_
                 use_mcp_tools=True,
             )
 
-        assert result.discovered_tools_count == 9
+        assert result.discovered_tools_count == 10
         assert result.rounds_used == 3
         assert len(result.tool_executions) == 3
         assert all(exec_rec.success for exec_rec in result.tool_executions)
@@ -317,7 +317,7 @@ def test_chat_endpoint_persists_history_and_handles_missing_key(tmp_path: Path) 
         assert turn1.status_code == 200
         body1 = turn1.json()
         conv_id = body1["conversation_id"]
-        assert body1["discovered_tools_count"] == 9
+        assert body1["discovered_tools_count"] == 10
         assert body1["rounds_used"] == 2
         assert body1["tool_executions"][0]["server_name"] == "citation"
         assert body1["tool_executions"][0]["tool_name"] == "validate_paper_metadata"

@@ -14,6 +14,7 @@ from backend.app.models.schemas import (
     PaperCreate,
     PaperResponse,
     PaperSectionSchema,
+    PaperUpdate,
     ResearchProjectCreate,
     ResearchProjectResponse,
     RetrievedChunkSchema,
@@ -290,6 +291,62 @@ class PaperRepository:
             missing = [pid for pid in paper_ids if pid not in found]
             if missing:
                 raise NotFoundError(f"Paper(s) not found: {missing}")
+
+    def update(self, paper_id: int, payload: PaperUpdate) -> PaperResponse:
+        existing = self.get_by_id(paper_id)
+        data = payload.model_dump(exclude_unset=True)
+        now = _utc_now_iso()
+
+        next_project_id = data.get("project_id", existing.project_id)
+        next_title = (data["title"].strip() if data.get("title") else existing.title)
+        next_authors = (
+            [a.strip() for a in data["authors"] if a and a.strip()]
+            if "authors" in data and data["authors"] is not None
+            else existing.authors
+        )
+        next_year = data.get("publication_year", existing.publication_year)
+        next_venue = data.get("venue", existing.venue)
+        next_doi = data.get("doi", existing.doi)
+        next_abstract = data.get("abstract", existing.abstract)
+
+        with get_db_connection(self.db_path) as conn:
+            if next_project_id is not None:
+                project = conn.execute(
+                    "SELECT id FROM research_projects WHERE id = ?",
+                    (next_project_id,),
+                ).fetchone()
+                if project is None:
+                    raise NotFoundError(f"Research project {next_project_id} not found.")
+
+            conn.execute(
+                """
+                UPDATE papers
+                SET project_id = ?,
+                    title = ?,
+                    authors_json = ?,
+                    publication_year = ?,
+                    venue = ?,
+                    doi = ?,
+                    abstract = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    next_project_id,
+                    next_title,
+                    json.dumps(next_authors),
+                    next_year,
+                    next_venue,
+                    next_doi,
+                    next_abstract,
+                    now,
+                    paper_id,
+                ),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+            assert row is not None
+            return _row_to_paper(row)
 
     def delete(self, paper_id: int) -> None:
         with get_db_connection(self.db_path) as conn:

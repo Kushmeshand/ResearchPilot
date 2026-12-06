@@ -325,3 +325,106 @@ def generate_apa_citation(
         "missing_fields": missing,
         "is_complete": validation["is_complete_for_citation"],
     }
+
+
+def _format_author_mla_first(full_name: str) -> str:
+    given_parts, surname = _split_author_name(full_name)
+    if not given_parts:
+        return surname
+    return f"{surname}, {' '.join(given_parts)}"
+
+
+def _format_author_mla_subsequent(full_name: str) -> str:
+    given_parts, surname = _split_author_name(full_name)
+    if not given_parts:
+        return surname
+    return f"{' '.join(given_parts)} {surname}"
+
+
+def _join_mla_authors(authors: list[str]) -> str:
+    if len(authors) == 1:
+        return _format_author_mla_first(authors[0])
+    if len(authors) == 2:
+        return f"{_format_author_mla_first(authors[0])}, and {_format_author_mla_subsequent(authors[1])}"
+    return f"{_format_author_mla_first(authors[0])}, et al."
+
+
+def generate_mla_citation(
+    title: str | None = None,
+    authors: list[str] | None = None,
+    publication_year: int | str | None = None,
+    venue: str | None = None,
+    doi: str | None = None,
+    url: str | None = None,
+    volume: str | None = None,
+    issue: str | None = None,
+    pages: str | None = None,
+) -> dict[str, Any]:
+    """Generate an MLA 9th-style citation strictly from provided metadata."""
+    validation = validate_paper_metadata(
+        title=title,
+        authors=authors,
+        publication_year=publication_year,
+        venue=venue,
+        doi=doi,
+        url=url,
+    )
+    meta = validation["normalized_metadata"]
+    missing = validation["missing_required_fields"] + validation["missing_recommended_fields"]
+
+    if not validation["is_valid"]:
+        return {
+            "success": False,
+            "style": "MLA",
+            "citation": None,
+            "used_fields": [],
+            "missing_fields": missing,
+            "errors": validation["errors"] or ["Missing required title."],
+            "is_complete": False,
+        }
+
+    used_fields: list[str] = ["title"]
+    segments: list[str] = []
+
+    if meta["authors"]:
+        author_text = _join_mla_authors(meta["authors"])
+        segments.append(author_text if author_text.endswith(".") else f"{author_text}.")
+        used_fields.append("authors")
+
+    segments.append(f'"{meta["title"]}."')
+
+    pub_parts: list[str] = []
+    if meta["venue"]:
+        pub_parts.append(meta["venue"])
+        used_fields.append("venue")
+    if _clean_str(volume):
+        pub_parts.append(f"vol. {_clean_str(volume)}")
+        used_fields.append("volume")
+    if _clean_str(issue):
+        pub_parts.append(f"no. {_clean_str(issue)}")
+        used_fields.append("issue")
+    if meta["publication_year"] is not None:
+        pub_parts.append(str(meta["publication_year"]))
+        used_fields.append("publication_year")
+    if _clean_str(pages):
+        pub_parts.append(f"pp. {_clean_str(pages)}")
+        used_fields.append("pages")
+
+    if meta["doi"]:
+        pub_parts.append(f"https://doi.org/{meta['doi']}")
+        used_fields.append("doi")
+    elif meta["url"]:
+        pub_parts.append(meta["url"])
+        used_fields.append("url")
+
+    if pub_parts:
+        segments.append(f"{', '.join(pub_parts)}.")
+
+    return {
+        "success": True,
+        "style": "MLA",
+        "citation": " ".join(segments),
+        "used_fields": used_fields,
+        "missing_fields": missing,
+        "is_complete": validation["is_complete_for_citation"],
+    }

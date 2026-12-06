@@ -7,6 +7,7 @@ from backend.app.models.schemas import (
     PaperProcessResponse,
     PaperResponse,
     PaperStatusResponse,
+    PaperUpdate,
     PaperUploadResponse,
 )
 from backend.app.services.embeddings import GeminiEmbeddingService
@@ -92,6 +93,19 @@ async def list_papers(
 )
 async def get_paper(paper_id: int, request: Request) -> PaperResponse:
     return _get_repo(request).get_by_id(paper_id)
+
+
+@router.patch(
+    "/{paper_id}",
+    response_model=PaperResponse,
+    summary="Update paper metadata or assign it to a research project",
+)
+async def update_paper(
+    paper_id: int,
+    payload: PaperUpdate,
+    request: Request,
+) -> PaperResponse:
+    return _get_repo(request).update(paper_id, payload)
 
 
 @router.post(

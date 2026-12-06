@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     backend_host: str = Field(default="127.0.0.1")
     backend_port: int = Field(default=8000, ge=1, le=65535)
     frontend_origin: str = Field(default="http://localhost:5173")
+    frontend_origins: str | None = Field(default=None)
 
     database_url: str = Field(default="sqlite:///./storage/db/researchpilot.db")
     upload_dir: str = Field(default="./storage/uploads")
@@ -83,6 +84,21 @@ class Settings(BaseSettings):
     def max_upload_bytes(self) -> int:
         """Maximum allowed upload size in bytes."""
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Parse comma-separated CORS origins cleanly while keeping local dev defaults."""
+        origins: list[str] = []
+        raw_sources = [self.frontend_origin]
+        if self.frontend_origins:
+            raw_sources.extend(self.frontend_origins.split(","))
+        if self.app_env.lower() == "development":
+            raw_sources.extend(["http://localhost:5173", "http://127.0.0.1:5173"])
+        for item in raw_sources:
+            cleaned = item.strip().rstrip("/")
+            if cleaned and cleaned not in origins:
+                origins.append(cleaned)
+        return origins
 
 
 @lru_cache

@@ -1,163 +1,128 @@
 # ResearchPilot – MCP-Powered AI Research Assistant
 
-ResearchPilot is a modular, AI-powered research assistant built around the **Model Context Protocol (MCP)**. It separates REST API orchestration and SQLite persistence from three independent MCP servers communicating over the official Python MCP SDK (`stdio` transport).
+ResearchPilot is a full-stack, AI-powered research assistant built around the **Model Context Protocol (MCP)**, **Google Gemini**, **FastAPI**, **ChromaDB**, **SQLite**, and **React + Vite**.
+
+It connects a modern SaaS research workspace to three independent MCP servers over `stdio` (`research_search`, `document_processing`, `citation`) alongside a grounded RAG pipeline over uploaded research PDFs.
 
 ---
 
 ## Architecture
 
 ```text
-+-------------------------------------------------------------------+
-|                   ResearchPilot Backend (MCP Host)                |
-|            FastAPI App | Pydantic Validation | SQLite             |
-|                 REST API (/api/health, /projects, /papers)        |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|                 Backend MCP Client (backend/mcp_client)           |
-|      MCPClientManager | StdioServerParameters | ClientSession     |
-+-------+-------------------------+-------------------------+-------+
-        | MCP (stdio)             | MCP (stdio)             | MCP (stdio)
-        v                         v                         v
-+---------------+       +-------------------+       +---------------+
-|   Research    |       |     Document      |       |   Citation    |
-| Search Server |       | Processing Server |       |    Server     |
-|  (OpenAlex)   |       |     (PyMuPDF)     |       |  (IEEE / APA) |
-+---------------+       +-------------------+       +---------------+
++-----------------------------------------------------------------------+
+|                    Frontend (React + Vite on Vercel)                  |
+|  Dashboard | Discovery | Library | AI Chat | Compare | Analysis | Cite|
++-----------------------------------+-----------------------------------+
+                                    | HTTPS REST (VITE_API_BASE_URL)
+                                    v
++-----------------------------------------------------------------------+
+|                ResearchPilot Backend / MCP Host (FastAPI)             |
+|   REST API (/api/*) | Gemini-to-MCP Adapter | RAG & Ingestion Engine  |
+|   SQLite (Metadata, Projects, Chats) | ChromaDB (Persistent Vectors)  |
++-----------------------------------+-----------------------------------+
+                                    | MCPClientManager (stdio)
+        +---------------------------+---------------------------+
+        v                           v                           v
++---------------+         +-------------------+         +---------------+
+|   Research    |         |     Document      |         |   Citation    |
+| Search Server |         | Processing Server |         |    Server     |
+|  (OpenAlex)   |         |     (PyMuPDF)     |         | IEEE/APA/MLA  |
++---------------+         +-------------------+         +---------------+
 ```
 
-### Roles & Responsibilities
+### Independent MCP Servers (`mcp_servers/`)
 
-- **MCP Host (`backend/app/main.py`)**: FastAPI application managing configuration, SQLite initialization, REST routes, Swagger docs, and the `MCPClientManager` lifecycle.
-- **MCP Client (`backend/mcp_client/`)**: Dedicated Python MCP client using `mcp.client.stdio.stdio_client` and `mcp.ClientSession` to start servers, discover tools via `list_tools()`, invoke tools via `call_tool()`, handle connection/tool errors, and shut down cleanly.
-- **Independent MCP Servers (`mcp_servers/`)**:
-  1. **Research Search Server (`mcp_servers/research_search/`)** — OpenAlex discovery via `httpx`:
-     - `search_papers`
-     - `get_paper_details`
-     - `get_open_access_pdf`
-  2. **Document Processing Server (`mcp_servers/document_processing/`)** — PyMuPDF PDF extraction restricted to `UPLOAD_DIR`:
-     - `read_pdf`
-     - `extract_sections`
-     - `search_document`
-  3. **Citation Server (`mcp_servers/citation/`)** — strict metadata-only citation formatting & validation (never invents missing metadata):
-     - `generate_ieee_citation`
-     - `generate_apa_citation`
-     - `validate_paper_metadata`
+1. **Research Search Server (`mcp_servers/research_search/`)** — OpenAlex discovery (`search_papers` with topic/author/year filters, `get_paper_details`, `get_open_access_pdf`).
+2. **Document Processing Server (`mcp_servers/document_processing/`)** — PyMuPDF extraction sandboxed to `UPLOAD_DIR` (`read_pdf`, `extract_sections`, `search_document`).
+3. **Citation Server (`mcp_servers/citation/`)** — Strict metadata-only validation and formatting without inventing missing values (`generate_ieee_citation`, `generate_apa_citation`, `generate_mla_citation`, `validate_paper_metadata`).
 
-### REST Endpoints
+---
+
+## Frontend Pages (`frontend/`)
+
+1. **Dashboard** — Workspace metrics, project management, recent uploads, recent chats, MCP server health, and quick actions.
+2. **Research Discovery** — Search OpenAlex by topic, author, and year, inspect abstracts/DOIs/open-access PDFs, and save papers to the library.
+3. **Paper Library** — Drag-and-drop multi-PDF upload with progress, MCP extraction & indexing triggers, OCR-required/error status reporting, project assignment, and deletion (removing SQLite record, PDF file, and ChromaDB vectors).
+4. **AI Research Chat** — Persistent multi-turn conversations, single/multi-paper RAG filters, inline RAG source citations (paper title + page number), expandable MCP tool execution logs, and insufficient-evidence notices.
+5. **Paper Comparison** — Side-by-side structured comparison across methodology, sensors, algorithms, datasets, results, and limitations grounded in retrieved evidence.
+6. **Research Analysis** — Individual paper summaries, theme-wise grouping, common limitations, research gaps, future directions, and literature review draft generation with source references.
+7. **Citation Manager** — Metadata validation and IEEE, APA, and MLA citation generation via the Citation MCP server with one-click copy.
+
+---
+
+## Backend API Endpoints (`/api`)
 
 - `GET /api/health` — Backend, SQLite, and MCP Host server connection status
-- `POST /api/chat` — AI research chat with RAG retrieval (`use_rag`, `paper_ids`, `project_id`, `top_k`) + dynamic MCP tool calling
-- `GET /api/chat/conversations`, `GET /api/chat/conversations/{conversation_id}` — Persisted chat history
-- `POST /api/projects`, `GET /api/projects`, `GET /api/projects/{project_id}`, `DELETE /api/projects/{project_id}`
-- `POST /api/papers/upload` — Upload one or more `.pdf` files with validation and unique safe filenames
-- `POST /api/papers/{paper_id}/process` — Extract text/sections via Document Processing MCP server, chunk, embed, and index in ChromaDB
-- `GET /api/papers/{paper_id}/status` — Inspect paper processing status (`pending`, `processing`, `completed`, `ocr_required`, `failed`) and ChromaDB vector count
-- `POST /api/papers`, `GET /api/papers`, `GET /api/papers/{paper_id}`, `DELETE /api/papers/{paper_id}` (deletion also removes ChromaDB vectors and local PDF)
+- `GET /api/dashboard` — Aggregated workspace metrics and recent activity
+- `POST/GET/DELETE /api/projects` — Research project CRUD
+- `POST /api/papers/upload` — Multi-PDF upload with extension, `%PDF-` header, and size validation
+- `POST /api/papers/{paper_id}/process` — MCP extraction, chunking, Gemini embeddings, and ChromaDB indexing
+- `GET /api/papers/{paper_id}/status` — Processing status and vector count
+- `POST/GET/PATCH/DELETE /api/papers` — Paper metadata CRUD & project assignment (deletion removes ChromaDB vectors and PDF file)
+- `POST /api/research/search`, `GET /api/research/details`, `GET /api/research/open-access` — OpenAlex discovery via MCP
+- `POST /api/chat`, `GET /api/chat/conversations`, `GET /api/chat/conversations/{id}` — RAG + Gemini-to-MCP chat and history
+- `POST /api/analysis/compare`, `POST /api/analysis/research` — Grounded paper comparison & research synthesis
+- `POST /api/citations/generate` — IEEE, APA, and MLA citations via Citation MCP server
 - Swagger UI: `/docs` | ReDoc: `/redoc` | OpenAPI JSON: `/openapi.json`
 
 ---
 
-## PDF Ingestion & RAG Pipeline
+## Local Development Setup
 
-1. **Upload (`POST /api/papers/upload`)**: Validates `.pdf` extension, `%PDF-` header, and size limit (`MAX_UPLOAD_SIZE_MB`), writes files with UUID-prefixed names under `UPLOAD_DIR`, and creates `pending` records in SQLite.
-2. **MCP Extraction & Chunking (`POST /api/papers/{paper_id}/process`)**: Reuses the `document_processing` MCP server (`read_pdf`, `extract_sections`) via `MCPClientManager`. Detects empty/scanned PDFs (`ocr_required`), extracts metadata/sections, and splits pages into overlapping chunks (`CHUNK_SIZE_CHARS`, `CHUNK_OVERLAP_CHARS`) preserving `paper_id`, `paper_title`, `page_number`, `chunk_index`, and `project_id`.
-3. **Gemini Embeddings & ChromaDB Storage**: Generates batch embeddings with `GEMINI_EMBEDDING_MODEL` (`gemini-embedding-001` by default, configurable in `.env`) and upserts into persistent local ChromaDB (`VECTOR_STORE_DIR`), deleting prior vectors for `paper_id` first to prevent duplicate indexing.
-4. **Grounded RAG Retrieval (`POST /api/chat`)**: Embeds the user question (`RETRIEVAL_QUERY`), queries ChromaDB filtered by `paper_ids` or `project_id`, injects retrieved excerpts with paper title and page number into Gemini's prompt, and returns grounded answers with `rag_sources`.
-
----
-
-## Technology Stack
-
-- **Backend**: Python 3.11+, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, HTTPX
-- **AI / LLM & Embeddings**: Google GenAI SDK (`google-genai`) with dynamic MCP tool-calling adapter and configurable embeddings (`gemini-embedding-001`)
-- **Vector Store**: Persistent local ChromaDB (`chromadb`)
-- **MCP**: Official Python MCP SDK (`mcp` v2.x, `MCPServer` + `ClientSession` over `stdio`)
-- **PDF Processing**: PyMuPDF (`pymupdf`)
-- **Database**: SQLite (`sqlite3`)
-- **Testing**: `pytest`, `pytest-asyncio`, FastAPI `TestClient`
-
----
-
-## Local Setup & Startup Commands
-
-### 1. Create and Activate Virtual Environment
+### 1. Backend Setup
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-### 2. Configure Environment (Optional)
-
-Copy `.env.example` to `.env` if you want custom settings (defaults work out of the box):
-
-```powershell
 Copy-Item .env.example .env
-```
-
-### 3. Run the FastAPI Backend (MCP Host)
-
-```powershell
+# Edit .env and set GEMINI_API_KEY
 uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-Then open Swagger UI at `http://127.0.0.1:8000/docs` or check health at `http://127.0.0.1:8000/api/health`.
-
-### 4. Run Any MCP Server Independently (stdio)
+### 2. Frontend Setup
 
 ```powershell
-python -m mcp_servers.research_search.src.server
-python -m mcp_servers.document_processing.src.server
-python -m mcp_servers.citation.src.server
+cd frontend
+npm install
+npm run dev
 ```
 
-### 5. Run the Test Suite
+Open `http://localhost:5173` (Vite proxies `/api` to `http://127.0.0.1:8000`).
+
+### 3. Running Tests
 
 ```powershell
+# Backend & MCP tests
 pytest -v
+
+# Frontend production build
+cd frontend
+npm run build
 ```
 
 ---
 
-## Project Structure
+## Deployment (Render + Vercel)
 
-```text
-ResearchPilot/
-├── backend/
-│   ├── app/
-│   │   ├── api/routes/         # FastAPI REST endpoints (health, projects, papers)
-│   │   ├── core/               # Settings, SQLite init/health, exception handlers
-│   │   ├── models/             # Pydantic request/response schemas
-│   │   ├── services/           # SQLite repositories
-│   │   └── main.py             # FastAPI app entry point & MCP Host lifespan
-│   ├── mcp_client/             # Official MCP SDK stdio client manager
-│   ├── tests/                  # Backend & MCP stdio integration tests
-│   └── requirements.txt
-├── database/
-│   ├── migrations/
-│   └── seeds/
-├── docs/
-├── frontend/                   # React + Vite (initial scaffold)
-├── mcp_servers/
-│   ├── citation/               # Citation MCP server + unit tests
-│   ├── document_processing/    # Document Processing MCP server + unit tests
-│   └── research_search/        # Research Search MCP server + unit tests
-├── storage/                    # Local gitignored DB & uploaded PDFs
-├── .env.example
-├── .gitignore
-├── pytest.ini
-├── README.md
-└── requirements.txt
-```
+### Backend on Render (`render.yaml`)
 
----
+- **Root Directory**: Repository root
+- **Build Command**: `pip install -r requirements.txt`
+- **Start Command**: `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+- **Health Check Path**: `/api/health`
+- **Required Env Vars**:
+  - `GEMINI_API_KEY` (secret, set in Render Dashboard)
+  - `GEMINI_MODEL` (e.g., `gemini-2.5-flash`)
+  - `GEMINI_EMBEDDING_MODEL` (`gemini-embedding-001`)
+  - `FRONTEND_ORIGINS` (your deployed Vercel URL, e.g. `https://research-pilot.vercel.app`)
+- **Storage Note**: Render's free tier (`plan: free` in `render.yaml`) uses an **ephemeral filesystem** — uploaded PDFs, SQLite, and ChromaDB data reset on redeploy or spin-down. For persistent storage on Render, upgrade to a paid web service plan with a Persistent Disk mounted (e.g. `/var/data`) and point `DATABASE_URL`, `UPLOAD_DIR`, and `VECTOR_STORE_DIR` to that mount.
 
-## Status
+### Frontend on Vercel (`frontend/vercel.json`)
 
-- **Stage 1**: Project initialization and GitHub setup — completed.
-- **Stage 2**: FastAPI backend, SQLite persistence, three independent MCP servers, Python MCP Host/Client, and automated tests — completed.
-- **Stage 3**: Google Gemini (`google-genai`) integration, dynamic Gemini-to-MCP tool-calling adapter, `POST /api/chat`, and SQLite conversation history — completed.
-- **Stage 4**: Multi-PDF upload, MCP-based extraction, page-preserving chunking, Gemini embeddings, persistent ChromaDB vector storage, and grounded RAG pipeline — completed.
+- **Root Directory**: `frontend`
+- **Framework Preset**: Vite
+- **Build Command**: `npm run build`
+- **Output Directory**: `dist`
+- **Environment Variable**:
+  - `VITE_API_BASE_URL` = your deployed Render backend URL (e.g. `https://researchpilot-api.onrender.com`)

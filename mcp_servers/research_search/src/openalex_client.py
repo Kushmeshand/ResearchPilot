@@ -129,25 +129,43 @@ class OpenAlexClient:
     def _default_params(self) -> dict[str, Any]:
         return {"mailto": self.email} if self.email else {}
 
-    async def search_papers(self, query: str, limit: int = 5, page: int = 1) -> dict[str, Any]:
-        """Search OpenAlex works by keyword query."""
+    async def search_papers(
+        self,
+        query: str,
+        limit: int = 5,
+        page: int = 1,
+        author: str | None = None,
+        year: int | None = None,
+    ) -> dict[str, Any]:
+        """Search OpenAlex works by keyword query with optional author and publication year filters."""
         cleaned_query = query.strip()
-        if not cleaned_query:
+        cleaned_author = author.strip() if author and author.strip() else None
+        if not cleaned_query and not cleaned_author:
             return {
                 "success": False,
-                "error": "Query must be a non-empty string.",
+                "error": "Query or author must be provided as a non-empty string.",
                 "query": query,
                 "results": [],
             }
 
         clamped_limit = max(1, min(limit, 25))
         safe_page = max(1, page)
-        params = {
+        params: dict[str, Any] = {
             **self._default_params(),
-            "search": cleaned_query,
             "per-page": clamped_limit,
             "page": safe_page,
         }
+        if cleaned_query:
+            params["search"] = cleaned_query
+
+        filters: list[str] = []
+        if cleaned_author:
+            safe_author = cleaned_author.replace(",", " ").replace(":", " ")
+            filters.append(f"raw_author_name.search:{safe_author}")
+        if year is not None:
+            filters.append(f"publication_year:{int(year)}")
+        if filters:
+            params["filter"] = ",".join(filters)
 
         try:
             async with self._build_client() as client:

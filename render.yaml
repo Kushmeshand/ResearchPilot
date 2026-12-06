@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: researchpilot-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: GEMINI_TIMEOUT_SECONDS
+        value: "60.0"
+      - key: GEMINI_MAX_TOOL_ROUNDS
+        value: "5"
+      - key: FRONTEND_ORIGINS
+        sync: false
+      - key: DATABASE_URL
+        value: sqlite:///./storage/db/researchpilot.db
+      - key: UPLOAD_DIR
+        value: ./storage/uploads
+      - key: VECTOR_STORE_DIR
+        value: ./storage/vectors
+      - key: MCP_AUTO_CONNECT
+        value: "true"

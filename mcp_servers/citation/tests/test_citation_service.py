@@ -3,6 +3,7 @@
 from mcp_servers.citation.src.citation_service import (
     generate_apa_citation,
     generate_ieee_citation,
+    generate_mla_citation,
     validate_paper_metadata,
 )
 
@@ -52,3 +53,26 @@ def test_citations_never_invent_missing_metadata() -> None:
         apa_full["citation"]
         == "Lovelace, A., & Turing, A. (2024). Deep Research. Journal of AI, 12(3), 45-60. https://doi.org/10.1000/j.ai.2024.01"
     )
+
+    mla_full = generate_mla_citation(
+        title="Deep Research",
+        authors=["Ada Lovelace", "Alan Turing"],
+        publication_year=2024,
+        venue="Journal of AI",
+        volume="12",
+        issue="3",
+        pages="45-60",
+        doi="10.1000/j.ai.2024.01",
+    )
+    assert mla_full["success"] is True
+    assert mla_full["is_complete"] is True
+    assert (
+        mla_full["citation"]
+        == 'Lovelace, Ada, and Alan Turing. "Deep Research." Journal of AI, vol. 12, no. 3, 2024, pp. 45-60, https://doi.org/10.1000/j.ai.2024.01.'
+    )
+
+    mla_partial = generate_mla_citation(title="Partial Title")
+    assert mla_partial["success"] is True
+    assert mla_partial["is_complete"] is False
+    assert mla_partial["citation"] == '"Partial Title."'
+    assert "authors" in mla_partial["missing_fields"]

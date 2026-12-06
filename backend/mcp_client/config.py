@@ -32,8 +32,19 @@ def build_default_server_specs(settings: Settings) -> list[MCPServerSpec]:
     }
     if settings.openalex_email:
         shared_env["OPENALEX_EMAIL"] = settings.openalex_email
-    # Preserve essential OS env vars such as PATH and SystemRoot on Windows
-    for key in ("PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "USERPROFILE"):
+    # Preserve essential OS env vars across Windows and Linux
+    for key in (
+        "PATH",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    ):
         if key in os.environ and key not in shared_env:
             shared_env[key] = os.environ[key]
 

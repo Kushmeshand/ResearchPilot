@@ -64,7 +64,7 @@ def test_live_gemini_simple_text_and_real_mcp_tool_calling(tmp_path: Path) -> No
         )
         assert mcp_resp.status_code == 200
         mcp_data = mcp_resp.json()
-        assert mcp_data["discovered_tools_count"] == 9
+        assert mcp_data["discovered_tools_count"] == 10
         assert len(mcp_data["tool_executions"]) >= 1
         assert any(
             exec_rec["server_name"] == "citation"

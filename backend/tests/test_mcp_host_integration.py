@@ -145,6 +145,7 @@ async def test_mcp_servers_startup_discovery_and_invocations(tmp_path: Path) -> 
             assert tools_by_server["citation"] == {
                 "generate_ieee_citation",
                 "generate_apa_citation",
+                "generate_mla_citation",
                 "validate_paper_metadata",
             }
 

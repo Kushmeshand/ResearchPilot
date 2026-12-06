@@ -253,3 +253,226 @@ class ConversationDetailResponse(ConversationSummaryResponse):
     """Conversation metadata along with ordered message history."""
 
     messages: list[ChatMessageResponse] = Field(default_factory=list)
+
+
+class PaperUpdate(BaseModel):
+    """Partial update payload to assign a project or update paper metadata."""
+
+    project_id: int | None = Field(default=None)
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    authors: list[str] | None = Field(default=None)
+    publication_year: int | None = Field(default=None, ge=1450, le=2100)
+    venue: str | None = Field(default=None, max_length=255)
+    doi: str | None = Field(default=None, max_length=255)
+    abstract: str | None = Field(default=None, max_length=20000)
+
+
+class ResearchSearchRequest(BaseModel):
+    """Payload for POST /api/research/search."""
+
+    query: str = Field(default="", max_length=500)
+    author: str | None = Field(default=None, max_length=200)
+    year: int | None = Field(default=None, ge=1450, le=2100)
+    limit: int = Field(default=10, ge=1, le=25)
+    page: int = Field(default=1, ge=1, le=100)
+
+
+class ResearchPaperResult(BaseModel):
+    """Normalized OpenAlex search result."""
+
+    openalex_id: str | None = None
+    openalex_url: str | None = None
+    title: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    publication_year: int | None = None
+    doi: str | None = None
+    venue: str | None = None
+    abstract: str | None = None
+    cited_by_count: int | None = None
+    is_open_access: bool = False
+    open_access_status: str | None = None
+    open_access_pdf_url: str | None = None
+    landing_page_url: str | None = None
+
+
+class ResearchSearchResponse(BaseModel):
+    """Response from POST /api/research/search."""
+
+    success: bool
+    query: str
+    page: int = 1
+    limit: int = 10
+    total_count: int = 0
+    results: list[ResearchPaperResult] = Field(default_factory=list)
+    error: str | None = None
+
+
+class CitationGenerateRequest(BaseModel):
+    """Payload for POST /api/citations/generate (supports paper_id or explicit metadata)."""
+
+    paper_id: int | None = Field(default=None, ge=1)
+    title: str | None = Field(default=None, max_length=500)
+    authors: list[str] | None = Field(default=None)
+    publication_year: int | str | None = Field(default=None)
+    venue: str | None = Field(default=None, max_length=255)
+    doi: str | None = Field(default=None, max_length=255)
+    url: str | None = Field(default=None, max_length=1000)
+    volume: str | None = Field(default=None, max_length=50)
+    issue: str | None = Field(default=None, max_length=50)
+    pages: str | None = Field(default=None, max_length=50)
+    styles: list[Literal["ieee", "apa", "mla"]] = Field(
+        default_factory=lambda: ["ieee", "apa", "mla"]
+    )
+
+
+class FormattedCitationItem(BaseModel):
+    """Citation output for a single style returned by the Citation MCP server."""
+
+    success: bool
+    style: str
+    citation: str | None = None
+    used_fields: list[str] = Field(default_factory=list)
+    missing_fields: list[str] = Field(default_factory=list)
+    is_complete: bool = False
+    errors: list[str] = Field(default_factory=list)
+
+
+class CitationGenerateResponse(BaseModel):
+    """Response from POST /api/citations/generate."""
+
+    validation: dict[str, Any]
+    citations: dict[str, FormattedCitationItem]
+
+
+class ComparisonRequest(BaseModel):
+    """Payload for POST /api/analysis/compare."""
+
+    paper_ids: list[int] = Field(..., min_length=2, max_length=10)
+
+    @field_validator("paper_ids")
+    @classmethod
+    def validate_unique_paper_ids(cls, value: list[int]) -> list[int]:
+        deduped: list[int] = []
+        for pid in value:
+            if pid < 1:
+                raise ValueError("paper_ids entries must be positive integers.")
+            if pid not in deduped:
+                deduped.append(pid)
+        if len(deduped) < 2:
+            raise ValueError("Select at least 2 distinct papers to compare.")
+        return deduped
+
+
+class ComparisonPaperRef(BaseModel):
+    """Minimal paper header for comparison columns."""
+
+    paper_id: int
+    title: str
+    publication_year: int | None = None
+
+
+class ComparisonCell(BaseModel):
+    """Comparison value for one paper along one dimension."""
+
+    paper_id: int
+    paper_title: str
+    value: str
+    citations: list[str] = Field(default_factory=list)
+
+
+class ComparisonDimensionRow(BaseModel):
+    """Single row of the structured comparison matrix."""
+
+    dimension: Literal[
+        "methodology",
+        "sensors",
+        "algorithms",
+        "datasets",
+        "results",
+        "limitations",
+    ]
+    label: str
+    entries: list[ComparisonCell]
+
+
+class ComparisonResponse(BaseModel):
+    """Structured paper comparison returned by POST /api/analysis/compare."""
+
+    papers: list[ComparisonPaperRef]
+    rows: list[ComparisonDimensionRow]
+    summary: str
+    sources: list[RetrievedChunkSchema] = Field(default_factory=list)
+    model: str
+
+
+class ResearchAnalysisRequest(BaseModel):
+    """Payload for POST /api/analysis/research."""
+
+    paper_ids: list[int] = Field(..., min_length=1, max_length=15)
+    focus_topic: str | None = Field(default=None, max_length=300)
+    include_literature_review: bool = Field(default=True)
+
+    @field_validator("paper_ids")
+    @classmethod
+    def validate_unique_analysis_ids(cls, value: list[int]) -> list[int]:
+        deduped: list[int] = []
+        for pid in value:
+            if pid < 1:
+                raise ValueError("paper_ids entries must be positive integers.")
+            if pid not in deduped:
+                deduped.append(pid)
+        return deduped
+
+
+class PaperSummaryItem(BaseModel):
+    """Grounded summary for an individual paper."""
+
+    paper_id: int
+    paper_title: str
+    summary: str
+    key_contributions: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)
+
+
+class ThemeClusterItem(BaseModel):
+    """Theme-wise grouping of papers."""
+
+    theme: str
+    description: str
+    paper_titles: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)
+
+
+class FindingItem(BaseModel):
+    """Grounded limitation, gap, or future research direction."""
+
+    title: str
+    description: str
+    supporting_papers: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)
+
+
+class ResearchAnalysisResponse(BaseModel):
+    """Grounded synthesis across selected papers."""
+
+    individual_summaries: list[PaperSummaryItem] = Field(default_factory=list)
+    themes: list[ThemeClusterItem] = Field(default_factory=list)
+    common_limitations: list[FindingItem] = Field(default_factory=list)
+    research_gaps: list[FindingItem] = Field(default_factory=list)
+    future_directions: list[FindingItem] = Field(default_factory=list)
+    literature_review_draft: str = ""
+    sources: list[RetrievedChunkSchema] = Field(default_factory=list)
+    model: str
+
+
+class DashboardSummaryResponse(BaseModel):
+    """Aggregated workspace overview for the Dashboard page."""
+
+    total_papers: int
+    total_projects: int
+    total_conversations: int
+    status_breakdown: dict[str, int] = Field(default_factory=dict)
+    recent_papers: list[PaperResponse] = Field(default_factory=list)
+    recent_conversations: list[ConversationSummaryResponse] = Field(default_factory=list)
+    projects: list[ResearchProjectResponse] = Field(default_factory=list)
+    mcp_host: dict[str, MCPServerStatusSchema] = Field(default_factory=dict)
