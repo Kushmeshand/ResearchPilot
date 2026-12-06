@@ -9,6 +9,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
+      - key: PYTHONUNBUFFERED
+        value: "1"
       - key: APP_ENV
         value: production
       - key: LOG_LEVEL
@@ -23,8 +25,10 @@ services:
         value: "60.0"
       - key: GEMINI_MAX_TOOL_ROUNDS
         value: "5"
+      - key: FRONTEND_ORIGIN
+        value: https://research-pilot-jade.vercel.app
       - key: FRONTEND_ORIGINS
-        sync: false
+        value: https://research-pilot-jade.vercel.app
       - key: DATABASE_URL
         value: sqlite:///./storage/db/researchpilot.db
       - key: UPLOAD_DIR
@@ -33,3 +37,5 @@ services:
         value: ./storage/vectors
       - key: MCP_AUTO_CONNECT
         value: "true"
+      - key: MCP_CONNECT_TIMEOUT_SECONDS
+        value: "45.0"

@@ -23,9 +23,17 @@ def build_default_server_specs(settings: Settings) -> list[MCPServerSpec]:
     """Build stdio launch specs for all three ResearchPilot MCP servers."""
     python_exe = settings.mcp_python_executable or sys.executable
 
+    existing_pythonpath = os.environ.get("PYTHONPATH", "").strip()
+    pythonpath_value = (
+        f"{PROJECT_ROOT}{os.pathsep}{existing_pythonpath}"
+        if existing_pythonpath
+        else str(PROJECT_ROOT)
+    )
+
     shared_env = {
-        "PYTHONPATH": str(PROJECT_ROOT),
+        "PYTHONPATH": pythonpath_value,
         "PYTHONIOENCODING": "utf-8",
+        "PYTHONUNBUFFERED": "1",
         "RESEARCHPILOT_UPLOAD_DIR": str(settings.resolved_upload_dir),
         "OPENALEX_BASE_URL": settings.openalex_base_url,
         "REQUEST_TIMEOUT_SECONDS": str(settings.request_timeout_seconds),
@@ -35,6 +43,7 @@ def build_default_server_specs(settings: Settings) -> list[MCPServerSpec]:
     # Preserve essential OS env vars across Windows and Linux
     for key in (
         "PATH",
+        "VIRTUAL_ENV",
         "SYSTEMROOT",
         "COMSPEC",
         "TEMP",

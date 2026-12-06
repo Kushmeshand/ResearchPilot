@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = Field(default=15.0, gt=0)
 
     mcp_auto_connect: bool = Field(default=True)
+    mcp_connect_timeout_seconds: float = Field(default=45.0, gt=0)
     mcp_python_executable: str | None = Field(default=None)
     mcp_research_search_module: str = Field(default="mcp_servers.research_search.src.server")
     mcp_document_processing_module: str = Field(default="mcp_servers.document_processing.src.server")

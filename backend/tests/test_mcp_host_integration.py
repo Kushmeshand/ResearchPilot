@@ -257,6 +257,29 @@ async def test_mcp_client_handles_connection_failure() -> None:
         status = client.health_status()
         assert status["broken_server"]["connected"] is False
         assert status["broken_server"]["error"] is not None
+        assert status["broken_server"]["stderr_tail"] is not None
+        assert "non_existent_mcp_module_xyz" in status["broken_server"]["stderr_tail"]
+    finally:
+        await client.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_mcp_client_auto_reconnects_on_tool_call() -> None:
+    specs = build_default_server_specs(Settings(mcp_python_executable=sys.executable))
+    citation_spec = next(s for s in specs if s.name == "citation")
+    client = MCPClientManager([citation_spec], connect_timeout_seconds=15.0)
+    try:
+        # Without prior startup(), call_tool() automatically connects and invokes
+        res = await client.call_tool(
+            "citation",
+            "validate_paper_metadata",
+            {"title": "Reconnect Test", "authors": ["Ada Lovelace"], "publication_year": 2025},
+        )
+        assert res["is_valid"] is True
+        health = client.health_status()
+        assert health["citation"]["connected"] is True
+        assert health["citation"]["module"] == "mcp_servers.citation.src.server"
+        assert health["citation"]["uptime_seconds"] is not None
     finally:
         await client.shutdown()
 
@@ -267,6 +290,31 @@ def test_fastapi_host_lifespan_connects_and_shuts_down_mcp(tmp_path: Path) -> No
         upload_dir=str(tmp_path / "uploads"),
         mcp_python_executable=sys.executable,
         mcp_auto_connect=True,
+        frontend_origins="https://research-pilot-jade.vercel.app/",
+    )
+    app = create_app(settings=settings)
+
+    with TestClient(app) as client:
+        resp = client.get(
+            "/api/health",
+            headers={"Origin": "https://research-pilot-jade.vercel.app"},
+        )
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == "https://research-pilot-jade.vercel.app"
+        payload = resp.json()
+        assert payload["status"] == "ok"
+        assert payload["mcp_host"]["research_search"]["connected"] is True
+        assert payload["mcp_host"]["document_processing"]["connected"] is True
+        assert payload["mcp_host"]["citation"]["connected"] is True
+
+
+def test_health_reports_degraded_when_mcp_server_fails(tmp_path: Path) -> None:
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'db' / 'degraded_test.db'}",
+        upload_dir=str(tmp_path / "uploads"),
+        mcp_python_executable=sys.executable,
+        mcp_auto_connect=True,
+        mcp_citation_module="non_existent_citation_module_xyz",
     )
     app = create_app(settings=settings)
 
@@ -274,7 +322,8 @@ def test_fastapi_host_lifespan_connects_and_shuts_down_mcp(tmp_path: Path) -> No
         resp = client.get("/api/health")
         assert resp.status_code == 200
         payload = resp.json()
-        assert payload["status"] == "ok"
+        assert payload["status"] == "degraded"
+        assert payload["mcp_host"]["citation"]["connected"] is False
+        assert payload["mcp_host"]["citation"]["error"] is not None
         assert payload["mcp_host"]["research_search"]["connected"] is True
         assert payload["mcp_host"]["document_processing"]["connected"] is True
-        assert payload["mcp_host"]["citation"]["connected"] is True

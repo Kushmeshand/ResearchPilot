@@ -34,12 +34,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             collection_name=app_settings.chroma_collection_name,
         )
 
-        mcp_client = MCPClientManager(build_default_server_specs(app_settings))
+        mcp_client = MCPClientManager(
+            build_default_server_specs(app_settings),
+            connect_timeout_seconds=app_settings.mcp_connect_timeout_seconds,
+        )
         app_instance.state.mcp_client = mcp_client
 
         if app_settings.mcp_auto_connect:
             connection_map = await mcp_client.startup(raise_on_failure=False)
             logger.info("MCP Host startup connections: %s", connection_map)
+            for srv_name, srv_info in mcp_client.health_status().items():
+                if not srv_info["connected"]:
+                    logger.error(
+                        "MCP server '%s' failed to connect: %s",
+                        srv_name,
+                        srv_info.get("error"),
+                    )
 
         try:
             yield

@@ -19,12 +19,16 @@ class ErrorResponse(BaseModel):
 
 
 class MCPServerStatusSchema(BaseModel):
-    """Connection status for a single MCP server managed by the host."""
+    """Connection status and safe diagnostics for a single MCP server managed by the host."""
 
     name: str
     connected: bool
     tools: list[str] = Field(default_factory=list)
     error: str | None = None
+    stderr_tail: str | None = None
+    command: str | None = None
+    module: str | None = None
+    uptime_seconds: float | None = None
 
 
 class HealthResponse(BaseModel):

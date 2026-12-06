@@ -4,8 +4,6 @@ from pathlib import Path
 import re
 from typing import Any
 
-import pymupdf
-
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_UPLOAD_DIR = PROJECT_ROOT / "storage" / "uploads"
 
@@ -53,6 +51,8 @@ def _extract_pdf_pages(
     max_pages: int | None = None,
 ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
     try:
+        import pymupdf
+
         with pymupdf.open(pdf_path) as doc:
             total_pages = len(doc)
             limit = total_pages if max_pages is None else max(0, min(max_pages, total_pages))

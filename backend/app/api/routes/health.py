@@ -14,7 +14,7 @@ router = APIRouter(tags=["Health"])
     summary="Check backend, database, and MCP host health",
 )
 async def get_health(request: Request) -> HealthResponse:
-    """Return service status, SQLite connectivity, and MCP server status."""
+    """Return service status, SQLite connectivity, and MCP server diagnostics."""
     settings = request.app.state.settings
     db_ok = check_db_health(settings.sqlite_db_path)
 
@@ -24,8 +24,12 @@ async def get_health(request: Request) -> HealthResponse:
         for name, info in mcp_client.health_status().items():
             mcp_host_status[name] = MCPServerStatusSchema(**info)
 
+    mcp_ok = True
+    if settings.mcp_auto_connect and mcp_host_status:
+        mcp_ok = all(server.connected for server in mcp_host_status.values())
+
     return HealthResponse(
-        status="ok" if db_ok else "degraded",
+        status="ok" if (db_ok and mcp_ok) else "degraded",
         app_name=settings.app_name,
         version=settings.app_version,
         environment=settings.app_env,
