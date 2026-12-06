@@ -48,6 +48,34 @@ class DatabaseError(AppError):
         super().__init__(message, code="DATABASE_ERROR", status_code=500, details=details)
 
 
+class ConfigurationError(AppError):
+    """Raised when required backend configuration such as an API key is missing."""
+
+    def __init__(self, message: str, details: Any = None) -> None:
+        super().__init__(message, code="CONFIGURATION_ERROR", status_code=503, details=details)
+
+
+class LLMQuotaError(AppError):
+    """Raised when the Gemini API rejects a request due to rate or quota limits."""
+
+    def __init__(self, message: str, details: Any = None) -> None:
+        super().__init__(message, code="LLM_QUOTA_EXCEEDED", status_code=429, details=details)
+
+
+class LLMTimeoutError(AppError):
+    """Raised when a Gemini API request times out."""
+
+    def __init__(self, message: str, details: Any = None) -> None:
+        super().__init__(message, code="LLM_TIMEOUT", status_code=504, details=details)
+
+
+class LLMServiceError(AppError):
+    """Raised when the Gemini API returns an error or invalid response."""
+
+    def __init__(self, message: str, details: Any = None) -> None:
+        super().__init__(message, code="LLM_SERVICE_ERROR", status_code=502, details=details)
+
+
 def _error_payload(code: str, message: str, details: Any = None) -> dict[str, Any]:
     return {
         "error": {

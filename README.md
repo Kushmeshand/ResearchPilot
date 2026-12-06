@@ -48,6 +48,8 @@ ResearchPilot is a modular, AI-powered research assistant built around the **Mod
 ### REST Endpoints
 
 - `GET /api/health` — Backend, SQLite, and MCP Host server connection status
+- `POST /api/chat` — AI research chat powered by Gemini + dynamic MCP tool calling
+- `GET /api/chat/conversations`, `GET /api/chat/conversations/{conversation_id}` — Persisted chat history
 - `POST /api/projects`, `GET /api/projects`, `GET /api/projects/{project_id}`, `DELETE /api/projects/{project_id}`
 - `POST /api/papers`, `GET /api/papers`, `GET /api/papers/{paper_id}`, `DELETE /api/papers/{paper_id}`
 - Swagger UI: `/docs` | ReDoc: `/redoc` | OpenAPI JSON: `/openapi.json`
@@ -57,6 +59,7 @@ ResearchPilot is a modular, AI-powered research assistant built around the **Mod
 ## Technology Stack
 
 - **Backend**: Python 3.11+, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, HTTPX
+- **AI / LLM**: Google GenAI SDK (`google-genai`) with dynamic MCP tool-calling adapter
 - **MCP**: Official Python MCP SDK (`mcp` v2.x, `MCPServer` + `ClientSession` over `stdio`)
 - **PDF Processing**: PyMuPDF (`pymupdf`)
 - **Database**: SQLite (`sqlite3`)
@@ -143,3 +146,4 @@ ResearchPilot/
 
 - **Stage 1**: Project initialization and GitHub setup — completed.
 - **Stage 2**: FastAPI backend, SQLite persistence, three independent MCP servers, Python MCP Host/Client, and automated tests — completed.
+- **Stage 3**: Google Gemini (`google-genai`) integration, dynamic Gemini-to-MCP tool-calling adapter, `POST /api/chat`, and SQLite conversation history — completed.

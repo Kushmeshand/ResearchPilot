@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     mcp_document_processing_module: str = Field(default="mcp_servers.document_processing.src.server")
     mcp_citation_module: str = Field(default="mcp_servers.citation.src.server")
 
+    gemini_api_key: str | None = Field(default=None)
+    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_timeout_seconds: float = Field(default=30.0, gt=0)
+    gemini_max_tool_rounds: int = Field(default=5, ge=1, le=20)
+
     @property
     def sqlite_db_path(self) -> Path:
         """Resolve a sqlite:/// URL or filesystem path to an absolute Path."""

@@ -8,10 +8,14 @@ import sqlite3
 from backend.app.core.database import get_db_connection
 from backend.app.core.exceptions import NotFoundError
 from backend.app.models.schemas import (
+    ChatMessageResponse,
+    ConversationDetailResponse,
+    ConversationSummaryResponse,
     PaperCreate,
     PaperResponse,
     ResearchProjectCreate,
     ResearchProjectResponse,
+    ToolExecutionRecord,
 )
 
 
@@ -189,3 +193,144 @@ class PaperRepository:
             conn.commit()
             if cursor.rowcount == 0:
                 raise NotFoundError(f"Paper {paper_id} not found.")
+
+
+def _row_to_conversation_summary(row: sqlite3.Row) -> ConversationSummaryResponse:
+    return ConversationSummaryResponse(
+        id=row["id"],
+        project_id=row["project_id"],
+        title=row["title"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+def _row_to_chat_message(row: sqlite3.Row) -> ChatMessageResponse:
+    raw_tools = json.loads(row["tool_calls_json"]) if row["tool_calls_json"] else []
+    tool_executions = [ToolExecutionRecord(**item) for item in raw_tools]
+    return ChatMessageResponse(
+        id=row["id"],
+        conversation_id=row["conversation_id"],
+        role=row["role"],
+        content=row["content"],
+        tool_executions=tool_executions,
+        model=row["model"],
+        created_at=row["created_at"],
+    )
+
+
+class ChatRepository:
+    """Data access helpers for chat_conversations and chat_messages."""
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = db_path
+
+    def create_conversation(
+        self,
+        *,
+        project_id: int | None = None,
+        title: str | None = None,
+    ) -> ConversationSummaryResponse:
+        now = _utc_now_iso()
+        with get_db_connection(self.db_path) as conn:
+            if project_id is not None:
+                project = conn.execute(
+                    "SELECT id FROM research_projects WHERE id = ?",
+                    (project_id,),
+                ).fetchone()
+                if project is None:
+                    raise NotFoundError(f"Research project {project_id} not found.")
+
+            cursor = conn.execute(
+                """
+                INSERT INTO chat_conversations (project_id, title, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (project_id, title, now, now),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM chat_conversations WHERE id = ?",
+                (cursor.lastrowid,),
+            ).fetchone()
+            assert row is not None
+            return _row_to_conversation_summary(row)
+
+    def list_conversations(
+        self,
+        project_id: int | None = None,
+    ) -> list[ConversationSummaryResponse]:
+        with get_db_connection(self.db_path) as conn:
+            if project_id is not None:
+                rows = conn.execute(
+                    "SELECT * FROM chat_conversations WHERE project_id = ? ORDER BY id DESC",
+                    (project_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM chat_conversations ORDER BY id DESC"
+                ).fetchall()
+            return [_row_to_conversation_summary(row) for row in rows]
+
+    def get_conversation(self, conversation_id: int) -> ConversationDetailResponse:
+        with get_db_connection(self.db_path) as conn:
+            conv_row = conn.execute(
+                "SELECT * FROM chat_conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()
+            if conv_row is None:
+                raise NotFoundError(f"Conversation {conversation_id} not found.")
+            msg_rows = conn.execute(
+                "SELECT * FROM chat_messages WHERE conversation_id = ? ORDER BY id ASC",
+                (conversation_id,),
+            ).fetchall()
+            return ConversationDetailResponse(
+                id=conv_row["id"],
+                project_id=conv_row["project_id"],
+                title=conv_row["title"],
+                created_at=conv_row["created_at"],
+                updated_at=conv_row["updated_at"],
+                messages=[_row_to_chat_message(row) for row in msg_rows],
+            )
+
+    def add_message(
+        self,
+        *,
+        conversation_id: int,
+        role: str,
+        content: str,
+        tool_executions: list[ToolExecutionRecord] | None = None,
+        model: str | None = None,
+    ) -> ChatMessageResponse:
+        now = _utc_now_iso()
+        serialized_tools = json.dumps(
+            [record.model_dump() for record in (tool_executions or [])]
+        )
+        with get_db_connection(self.db_path) as conn:
+            conv = conn.execute(
+                "SELECT id FROM chat_conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()
+            if conv is None:
+                raise NotFoundError(f"Conversation {conversation_id} not found.")
+
+            cursor = conn.execute(
+                """
+                INSERT INTO chat_messages (
+                    conversation_id, role, content, tool_calls_json, model, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (conversation_id, role, content, serialized_tools, model, now),
+            )
+            conn.execute(
+                "UPDATE chat_conversations SET updated_at = ? WHERE id = ?",
+                (now, conversation_id),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM chat_messages WHERE id = ?",
+                (cursor.lastrowid,),
+            ).fetchone()
+            assert row is not None
+            return _row_to_chat_message(row)

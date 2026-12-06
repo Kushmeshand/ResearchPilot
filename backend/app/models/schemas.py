@@ -111,3 +111,72 @@ class PaperResponse(BaseModel):
     local_pdf_filename: str | None = None
     created_at: str
     updated_at: str
+
+
+class ToolExecutionRecord(BaseModel):
+    """Metadata describing a single MCP tool execution triggered by Gemini."""
+
+    server_name: str
+    tool_name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    success: bool
+    error: str | None = None
+    round_index: int = Field(ge=1)
+    result_preview: Any = None
+
+
+class ChatRequest(BaseModel):
+    """Payload for POST /api/chat."""
+
+    message: str = Field(..., min_length=1, max_length=10000)
+    conversation_id: int | None = Field(default=None, ge=1)
+    project_id: int | None = Field(default=None, ge=1)
+    use_mcp_tools: bool = Field(default=True)
+
+    @field_validator("message")
+    @classmethod
+    def strip_non_empty_message(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be blank.")
+        return cleaned
+
+
+class ChatResponse(BaseModel):
+    """Response returned by POST /api/chat."""
+
+    conversation_id: int
+    message_id: int
+    reply: str
+    model: str
+    tool_executions: list[ToolExecutionRecord] = Field(default_factory=list)
+    rounds_used: int
+    discovered_tools_count: int
+
+
+class ChatMessageResponse(BaseModel):
+    """Persisted conversation message record."""
+
+    id: int
+    conversation_id: int
+    role: Literal["user", "assistant"]
+    content: str
+    tool_executions: list[ToolExecutionRecord] = Field(default_factory=list)
+    model: str | None = None
+    created_at: str
+
+
+class ConversationSummaryResponse(BaseModel):
+    """Summary of a persisted chat conversation."""
+
+    id: int
+    project_id: int | None = None
+    title: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class ConversationDetailResponse(ConversationSummaryResponse):
+    """Conversation metadata along with ordered message history."""
+
+    messages: list[ChatMessageResponse] = Field(default_factory=list)
