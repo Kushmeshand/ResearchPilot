@@ -1,0 +1,65 @@
+"""Application configuration and environment management for ResearchPilot."""
+
+from functools import lru_cache
+from pathlib import Path
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    """Centralized settings loaded from environment variables and .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(PROJECT_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = Field(default="ResearchPilot API")
+    app_version: str = Field(default="0.2.0")
+    app_env: str = Field(default="development")
+    log_level: str = Field(default="INFO")
+
+    backend_host: str = Field(default="127.0.0.1")
+    backend_port: int = Field(default=8000, ge=1, le=65535)
+    frontend_origin: str = Field(default="http://localhost:5173")
+
+    database_url: str = Field(default="sqlite:///./storage/db/researchpilot.db")
+    upload_dir: str = Field(default="./storage/uploads")
+
+    openalex_base_url: str = Field(default="https://api.openalex.org")
+    openalex_email: str | None = Field(default=None)
+    request_timeout_seconds: float = Field(default=15.0, gt=0)
+
+    mcp_auto_connect: bool = Field(default=True)
+    mcp_python_executable: str | None = Field(default=None)
+    mcp_research_search_module: str = Field(default="mcp_servers.research_search.src.server")
+    mcp_document_processing_module: str = Field(default="mcp_servers.document_processing.src.server")
+    mcp_citation_module: str = Field(default="mcp_servers.citation.src.server")
+
+    @property
+    def sqlite_db_path(self) -> Path:
+        """Resolve a sqlite:/// URL or filesystem path to an absolute Path."""
+        raw = self.database_url
+        if raw.startswith("sqlite:///"):
+            raw = raw[len("sqlite:///") :]
+        path = Path(raw)
+        if not path.is_absolute():
+            path = (PROJECT_ROOT / path).resolve()
+        return path
+
+    @property
+    def resolved_upload_dir(self) -> Path:
+        """Resolve the designated PDF upload directory to an absolute Path."""
+        path = Path(self.upload_dir)
+        if not path.is_absolute():
+            path = (PROJECT_ROOT / path).resolve()
+        return path
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached application settings."""
+    return Settings()

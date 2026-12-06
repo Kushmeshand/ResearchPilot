@@ -1,69 +1,108 @@
 # ResearchPilot – MCP-Powered AI Research Assistant
 
-ResearchPilot is a modular, AI-powered research assistant built around the **Model Context Protocol (MCP)**. It helps researchers discover relevant literature, process and extract knowledge from research documents, and generate properly formatted, verifiable citations through independent MCP servers orchestrated by a FastAPI backend and React frontend.
+ResearchPilot is a modular, AI-powered research assistant built around the **Model Context Protocol (MCP)**. It separates REST API orchestration and SQLite persistence from three independent MCP servers communicating over the official Python MCP SDK (`stdio` transport).
 
 ---
 
-## Purpose
-
-Modern research workflows require jumping between literature search engines, PDF readers, note-taking tools, and reference managers. **ResearchPilot** unifies these steps into a single assistant architecture where specialized capabilities are cleanly decoupled as standalone MCP servers:
-
-- **Literature Discovery** via a dedicated Research Search MCP Server
-- **Document Ingestion & Analysis** via a Document Processing MCP Server
-- **Citation Verification & Formatting** via a Citation MCP Server
-
----
-
-## Planned Architecture
+## Architecture
 
 ```text
 +-------------------------------------------------------------------+
-|                     Frontend (React + Vite)                       |
-|        Chat Workspace | Document Library | Citation Panel         |
+|                   ResearchPilot Backend (MCP Host)                |
+|            FastAPI App | Pydantic Validation | SQLite             |
+|                 REST API (/api/health, /projects, /papers)        |
 +---------------------------------+---------------------------------+
-                                  | HTTP / SSE / WebSocket
+                                  |
                                   v
 +-------------------------------------------------------------------+
-|                   Backend (Python + FastAPI)                      |
-|            REST API | Orchestration | MCP Client Host             |
+|                 Backend MCP Client (backend/mcp_client)           |
+|      MCPClientManager | StdioServerParameters | ClientSession     |
 +-------+-------------------------+-------------------------+-------+
-        | MCP                     | MCP                     | MCP
+        | MCP (stdio)             | MCP (stdio)             | MCP (stdio)
         v                         v                         v
 +---------------+       +-------------------+       +---------------+
 |   Research    |       |     Document      |       |   Citation    |
 | Search Server |       | Processing Server |       |    Server     |
+|  (OpenAlex)   |       |     (PyMuPDF)     |       |  (IEEE / APA) |
 +---------------+       +-------------------+       +---------------+
-        |                         |                         |
-        +-------------------------+-------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|                       Database & Storage                          |
-|      Metadata Database (SQLite/PostgreSQL) | PDFs & Vectors       |
-+-------------------------------------------------------------------+
 ```
 
-### Core Components
+### Roles & Responsibilities
 
-1. **Frontend (`frontend/`)**: Interactive web interface built with React and Vite for research queries, PDF uploads, source inspection, and citation management.
-2. **Backend API (`backend/app/`)**: FastAPI application handling user requests, session state, and workflow orchestration.
-3. **Backend MCP Client (`backend/mcp_client/`)**: Manages connections, tool discovery, and structured tool invocation across all registered MCP servers.
-4. **Independent MCP Servers (`mcp_servers/`)**:
-   - `research_search/`: Queries academic and web sources for papers, abstracts, and metadata.
-   - `document_processing/`: Parses uploaded PDFs/documents, chunks text, and extracts structured content.
-   - `citation/`: Normalizes bibliographic metadata and formats citations (BibTeX, APA, IEEE, MLA, etc.).
-5. **Database & Storage (`database/`, `storage/`)**: Schema/migrations and local gitignored storage for databases, uploaded documents, and vector indexes.
-6. **Documentation (`docs/`)**: Architecture notes, MCP contracts, and development guides.
+- **MCP Host (`backend/app/main.py`)**: FastAPI application managing configuration, SQLite initialization, REST routes, Swagger docs, and the `MCPClientManager` lifecycle.
+- **MCP Client (`backend/mcp_client/`)**: Dedicated Python MCP client using `mcp.client.stdio.stdio_client` and `mcp.ClientSession` to start servers, discover tools via `list_tools()`, invoke tools via `call_tool()`, handle connection/tool errors, and shut down cleanly.
+- **Independent MCP Servers (`mcp_servers/`)**:
+  1. **Research Search Server (`mcp_servers/research_search/`)** — OpenAlex discovery via `httpx`:
+     - `search_papers`
+     - `get_paper_details`
+     - `get_open_access_pdf`
+  2. **Document Processing Server (`mcp_servers/document_processing/`)** — PyMuPDF PDF extraction restricted to `UPLOAD_DIR`:
+     - `read_pdf`
+     - `extract_sections`
+     - `search_document`
+  3. **Citation Server (`mcp_servers/citation/`)** — strict metadata-only citation formatting & validation (never invents missing metadata):
+     - `generate_ieee_citation`
+     - `generate_apa_citation`
+     - `validate_paper_metadata`
+
+### REST Endpoints
+
+- `GET /api/health` — Backend, SQLite, and MCP Host server connection status
+- `POST /api/projects`, `GET /api/projects`, `GET /api/projects/{project_id}`, `DELETE /api/projects/{project_id}`
+- `POST /api/papers`, `GET /api/papers`, `GET /api/papers/{paper_id}`, `DELETE /api/papers/{paper_id}`
+- Swagger UI: `/docs` | ReDoc: `/redoc` | OpenAPI JSON: `/openapi.json`
 
 ---
 
 ## Technology Stack
 
-- **Frontend**: React, Vite
-- **Backend**: Python, FastAPI, Uvicorn, Pydantic
-- **Protocol & Agents**: Model Context Protocol (`mcp` Python SDK)
-- **Database & Storage**: SQLite (initial) / PostgreSQL, local file & vector storage
-- **Tooling & Testing**: Git, GitHub, pytest
+- **Backend**: Python 3.11+, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, HTTPX
+- **MCP**: Official Python MCP SDK (`mcp` v2.x, `MCPServer` + `ClientSession` over `stdio`)
+- **PDF Processing**: PyMuPDF (`pymupdf`)
+- **Database**: SQLite (`sqlite3`)
+- **Testing**: `pytest`, `pytest-asyncio`, FastAPI `TestClient`
+
+---
+
+## Local Setup & Startup Commands
+
+### 1. Create and Activate Virtual Environment
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+### 2. Configure Environment (Optional)
+
+Copy `.env.example` to `.env` if you want custom settings (defaults work out of the box):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+### 3. Run the FastAPI Backend (MCP Host)
+
+```powershell
+uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Then open Swagger UI at `http://127.0.0.1:8000/docs` or check health at `http://127.0.0.1:8000/api/health`.
+
+### 4. Run Any MCP Server Independently (stdio)
+
+```powershell
+python -m mcp_servers.research_search.src.server
+python -m mcp_servers.document_processing.src.server
+python -m mcp_servers.citation.src.server
+```
+
+### 5. Run the Test Suite
+
+```powershell
+pytest -v
+```
 
 ---
 
@@ -73,40 +112,27 @@ Modern research workflows require jumping between literature search engines, PDF
 ResearchPilot/
 ├── backend/
 │   ├── app/
-│   │   ├── api/
-│   │   ├── core/
-│   │   ├── models/
-│   │   └── services/
-│   ├── mcp_client/
-│   ├── tests/
+│   │   ├── api/routes/         # FastAPI REST endpoints (health, projects, papers)
+│   │   ├── core/               # Settings, SQLite init/health, exception handlers
+│   │   ├── models/             # Pydantic request/response schemas
+│   │   ├── services/           # SQLite repositories
+│   │   └── main.py             # FastAPI app entry point & MCP Host lifespan
+│   ├── mcp_client/             # Official MCP SDK stdio client manager
+│   ├── tests/                  # Backend & MCP stdio integration tests
 │   └── requirements.txt
 ├── database/
 │   ├── migrations/
 │   └── seeds/
 ├── docs/
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   └── services/
-│   └── package.json
+├── frontend/                   # React + Vite (initial scaffold)
 ├── mcp_servers/
-│   ├── citation/
-│   │   ├── src/
-│   │   └── tests/
-│   ├── document_processing/
-│   │   ├── src/
-│   │   └── tests/
-│   └── research_search/
-│       ├── src/
-│       └── tests/
-├── storage/
-│   ├── db/
-│   ├── uploads/
-│   └── vectors/
+│   ├── citation/               # Citation MCP server + unit tests
+│   ├── document_processing/    # Document Processing MCP server + unit tests
+│   └── research_search/        # Research Search MCP server + unit tests
+├── storage/                    # Local gitignored DB & uploaded PDFs
 ├── .env.example
 ├── .gitignore
+├── pytest.ini
 ├── README.md
 └── requirements.txt
 ```
@@ -115,4 +141,5 @@ ResearchPilot/
 
 ## Status
 
-**Stage 1 — Project Initialization:** Repository structure, configuration templates, and initial documentation are in place. Application features will be implemented incrementally in upcoming stages.
+- **Stage 1**: Project initialization and GitHub setup — completed.
+- **Stage 2**: FastAPI backend, SQLite persistence, three independent MCP servers, Python MCP Host/Client, and automated tests — completed.
