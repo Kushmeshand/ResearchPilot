@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS papers (
     abstract TEXT,
     pdf_url TEXT,
     local_pdf_filename TEXT,
+    processing_status TEXT NOT NULL DEFAULT 'pending',
+    processing_error TEXT,
+    total_pages INTEGER,
+    chunk_count INTEGER NOT NULL DEFAULT 0,
+    sections_json TEXT NOT NULL DEFAULT '[]',
+    processed_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -48,10 +54,37 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     role TEXT NOT NULL,
     content TEXT NOT NULL,
     tool_calls_json TEXT NOT NULL DEFAULT '[]',
+    rag_sources_json TEXT NOT NULL DEFAULT '[]',
     model TEXT,
     created_at TEXT NOT NULL
 );
 """
+
+_MIGRATIONS: dict[str, list[tuple[str, str]]] = {
+    "papers": [
+        ("processing_status", "TEXT NOT NULL DEFAULT 'pending'"),
+        ("processing_error", "TEXT"),
+        ("total_pages", "INTEGER"),
+        ("chunk_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("sections_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("processed_at", "TEXT"),
+    ],
+    "chat_messages": [
+        ("rag_sources_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ],
+}
+
+
+def _apply_column_migrations(conn: sqlite3.Connection) -> None:
+    """Safely add newly introduced columns when opening an existing SQLite DB."""
+    for table, columns in _MIGRATIONS.items():
+        existing = {
+            row[1]
+            for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for col_name, col_def in columns:
+            if col_name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
 
 
 def init_db(db_path: Path) -> None:
@@ -61,6 +94,7 @@ def init_db(db_path: Path) -> None:
         with sqlite3.connect(db_path) as conn:
             conn.execute("PRAGMA foreign_keys = ON;")
             conn.executescript(SCHEMA_SQL)
+            _apply_column_migrations(conn)
             conn.commit()
     except sqlite3.Error as exc:
         raise DatabaseError(f"Failed to initialize SQLite database: {exc}") from exc

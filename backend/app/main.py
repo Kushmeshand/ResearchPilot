@@ -11,6 +11,7 @@ from backend.app.api.router import api_router
 from backend.app.core.config import Settings, get_settings
 from backend.app.core.database import init_db
 from backend.app.core.exceptions import register_exception_handlers
+from backend.app.services.vector_store import ChromaVectorStore
 from backend.mcp_client import MCPClientManager, build_default_server_specs
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         init_db(app_settings.sqlite_db_path)
         app_settings.resolved_upload_dir.mkdir(parents=True, exist_ok=True)
+        app_instance.state.vector_store = ChromaVectorStore(
+            persist_directory=app_settings.resolved_vector_store_dir,
+            collection_name=app_settings.chroma_collection_name,
+        )
 
         mcp_client = MCPClientManager(build_default_server_specs(app_settings))
         app_instance.state.mcp_client = mcp_client

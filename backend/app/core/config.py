@@ -28,6 +28,8 @@ class Settings(BaseSettings):
 
     database_url: str = Field(default="sqlite:///./storage/db/researchpilot.db")
     upload_dir: str = Field(default="./storage/uploads")
+    vector_store_dir: str = Field(default="./storage/vectors")
+    chroma_collection_name: str = Field(default="researchpilot_papers")
 
     openalex_base_url: str = Field(default="https://api.openalex.org")
     openalex_email: str | None = Field(default=None)
@@ -41,8 +43,14 @@ class Settings(BaseSettings):
 
     gemini_api_key: str | None = Field(default=None)
     gemini_model: str = Field(default="gemini-2.5-flash")
-    gemini_timeout_seconds: float = Field(default=30.0, gt=0)
+    gemini_embedding_model: str = Field(default="gemini-embedding-001")
+    gemini_timeout_seconds: float = Field(default=60.0, gt=0)
     gemini_max_tool_rounds: int = Field(default=5, ge=1, le=20)
+
+    max_upload_size_mb: int = Field(default=25, ge=1, le=200)
+    chunk_size_chars: int = Field(default=1000, ge=200, le=8000)
+    chunk_overlap_chars: int = Field(default=200, ge=0, le=2000)
+    rag_top_k: int = Field(default=5, ge=1, le=20)
 
     @property
     def sqlite_db_path(self) -> Path:
@@ -62,6 +70,19 @@ class Settings(BaseSettings):
         if not path.is_absolute():
             path = (PROJECT_ROOT / path).resolve()
         return path
+
+    @property
+    def resolved_vector_store_dir(self) -> Path:
+        """Resolve the persistent ChromaDB directory to an absolute Path."""
+        path = Path(self.vector_store_dir)
+        if not path.is_absolute():
+            path = (PROJECT_ROOT / path).resolve()
+        return path
+
+    @property
+    def max_upload_bytes(self) -> int:
+        """Maximum allowed upload size in bytes."""
+        return self.max_upload_size_mb * 1024 * 1024
 
 
 @lru_cache

@@ -13,8 +13,10 @@ from backend.app.models.schemas import (
     ConversationSummaryResponse,
     PaperCreate,
     PaperResponse,
+    PaperSectionSchema,
     ResearchProjectCreate,
     ResearchProjectResponse,
+    RetrievedChunkSchema,
     ToolExecutionRecord,
 )
 
@@ -37,6 +39,8 @@ def _row_to_project(row: sqlite3.Row) -> ResearchProjectResponse:
 
 def _row_to_paper(row: sqlite3.Row) -> PaperResponse:
     authors = json.loads(row["authors_json"]) if row["authors_json"] else []
+    raw_sections = json.loads(row["sections_json"]) if row["sections_json"] else []
+    sections = [PaperSectionSchema(**sec) for sec in raw_sections]
     return PaperResponse(
         id=row["id"],
         project_id=row["project_id"],
@@ -49,6 +53,12 @@ def _row_to_paper(row: sqlite3.Row) -> PaperResponse:
         abstract=row["abstract"],
         pdf_url=row["pdf_url"],
         local_pdf_filename=row["local_pdf_filename"],
+        processing_status=row["processing_status"] or "pending",
+        processing_error=row["processing_error"],
+        total_pages=row["total_pages"],
+        chunk_count=row["chunk_count"] or 0,
+        sections=sections,
+        processed_at=row["processed_at"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -184,6 +194,103 @@ class PaperRepository:
                 raise NotFoundError(f"Paper {paper_id} not found.")
             return _row_to_paper(row)
 
+    def set_processing_status(
+        self,
+        paper_id: int,
+        *,
+        status: str,
+        error: str | None = None,
+        total_pages: int | None = None,
+        chunk_count: int | None = None,
+        processed_at: str | None = None,
+    ) -> PaperResponse:
+        now = _utc_now_iso()
+        with get_db_connection(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                UPDATE papers
+                SET processing_status = ?,
+                    processing_error = ?,
+                    total_pages = COALESCE(?, total_pages),
+                    chunk_count = COALESCE(?, chunk_count),
+                    processed_at = COALESCE(?, processed_at),
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (status, error, total_pages, chunk_count, processed_at, now, paper_id),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                raise NotFoundError(f"Paper {paper_id} not found.")
+            row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+            assert row is not None
+            return _row_to_paper(row)
+
+    def update_processed_paper(
+        self,
+        paper_id: int,
+        *,
+        title: str,
+        authors: list[str],
+        abstract: str | None,
+        sections: list[dict[str, object]],
+        total_pages: int,
+        chunk_count: int,
+        status: str = "completed",
+        error: str | None = None,
+    ) -> PaperResponse:
+        now = _utc_now_iso()
+        with get_db_connection(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                UPDATE papers
+                SET title = ?,
+                    authors_json = ?,
+                    abstract = COALESCE(?, abstract),
+                    sections_json = ?,
+                    total_pages = ?,
+                    chunk_count = ?,
+                    processing_status = ?,
+                    processing_error = ?,
+                    processed_at = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    title,
+                    json.dumps(authors),
+                    abstract,
+                    json.dumps(sections),
+                    total_pages,
+                    chunk_count,
+                    status,
+                    error,
+                    now,
+                    now,
+                    paper_id,
+                ),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                raise NotFoundError(f"Paper {paper_id} not found.")
+            row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+            assert row is not None
+            return _row_to_paper(row)
+
+    def ensure_papers_exist(self, paper_ids: list[int]) -> None:
+        if not paper_ids:
+            return
+        placeholders = ",".join("?" for _ in paper_ids)
+        with get_db_connection(self.db_path) as conn:
+            rows = conn.execute(
+                f"SELECT id FROM papers WHERE id IN ({placeholders})",
+                tuple(paper_ids),
+            ).fetchall()
+            found = {int(r["id"]) for r in rows}
+            missing = [pid for pid in paper_ids if pid not in found]
+            if missing:
+                raise NotFoundError(f"Paper(s) not found: {missing}")
+
     def delete(self, paper_id: int) -> None:
         with get_db_connection(self.db_path) as conn:
             cursor = conn.execute(
@@ -208,12 +315,15 @@ def _row_to_conversation_summary(row: sqlite3.Row) -> ConversationSummaryRespons
 def _row_to_chat_message(row: sqlite3.Row) -> ChatMessageResponse:
     raw_tools = json.loads(row["tool_calls_json"]) if row["tool_calls_json"] else []
     tool_executions = [ToolExecutionRecord(**item) for item in raw_tools]
+    raw_sources = json.loads(row["rag_sources_json"]) if row["rag_sources_json"] else []
+    rag_sources = [RetrievedChunkSchema(**item) for item in raw_sources]
     return ChatMessageResponse(
         id=row["id"],
         conversation_id=row["conversation_id"],
         role=row["role"],
         content=row["content"],
         tool_executions=tool_executions,
+        rag_sources=rag_sources,
         model=row["model"],
         created_at=row["created_at"],
     )
@@ -300,11 +410,15 @@ class ChatRepository:
         role: str,
         content: str,
         tool_executions: list[ToolExecutionRecord] | None = None,
+        rag_sources: list[RetrievedChunkSchema] | None = None,
         model: str | None = None,
     ) -> ChatMessageResponse:
         now = _utc_now_iso()
         serialized_tools = json.dumps(
             [record.model_dump() for record in (tool_executions or [])]
+        )
+        serialized_sources = json.dumps(
+            [src.model_dump() for src in (rag_sources or [])]
         )
         with get_db_connection(self.db_path) as conn:
             conv = conn.execute(
@@ -317,11 +431,11 @@ class ChatRepository:
             cursor = conn.execute(
                 """
                 INSERT INTO chat_messages (
-                    conversation_id, role, content, tool_calls_json, model, created_at
+                    conversation_id, role, content, tool_calls_json, rag_sources_json, model, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (conversation_id, role, content, serialized_tools, model, now),
+                (conversation_id, role, content, serialized_tools, serialized_sources, model, now),
             )
             conn.execute(
                 "UPDATE chat_conversations SET updated_at = ? WHERE id = ?",

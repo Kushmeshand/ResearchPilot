@@ -95,6 +95,15 @@ class PaperCreate(BaseModel):
         return [author.strip() for author in value if author and author.strip()]
 
 
+class PaperSectionSchema(BaseModel):
+    """Extracted logical section from a processed PDF."""
+
+    heading: str
+    start_page: int
+    end_page: int
+    content: str = ""
+
+
 class PaperResponse(BaseModel):
     """Serialized paper record."""
 
@@ -109,8 +118,54 @@ class PaperResponse(BaseModel):
     abstract: str | None = None
     pdf_url: str | None = None
     local_pdf_filename: str | None = None
+    processing_status: str = "pending"
+    processing_error: str | None = None
+    total_pages: int | None = None
+    chunk_count: int = 0
+    sections: list[PaperSectionSchema] = Field(default_factory=list)
+    processed_at: str | None = None
     created_at: str
     updated_at: str
+
+
+class PaperStatusResponse(BaseModel):
+    """Processing and vector-index status for a paper."""
+
+    paper_id: int
+    title: str
+    local_pdf_filename: str | None = None
+    processing_status: str
+    processing_error: str | None = None
+    total_pages: int | None = None
+    chunk_count: int = 0
+    vector_count: int = 0
+    processed_at: str | None = None
+
+
+class PaperUploadResponse(BaseModel):
+    """Response for multi-PDF upload endpoint."""
+
+    uploaded: list[PaperResponse] = Field(default_factory=list)
+    count: int
+
+
+class PaperProcessResponse(BaseModel):
+    """Response returned after processing and indexing a paper."""
+
+    paper: PaperResponse
+    vector_count: int
+
+
+class RetrievedChunkSchema(BaseModel):
+    """Source citation metadata for a retrieved ChromaDB document chunk."""
+
+    paper_id: int
+    paper_title: str
+    page_number: int
+    chunk_index: int
+    project_id: int | None = None
+    similarity_score: float
+    excerpt: str
 
 
 class ToolExecutionRecord(BaseModel):
@@ -132,6 +187,9 @@ class ChatRequest(BaseModel):
     conversation_id: int | None = Field(default=None, ge=1)
     project_id: int | None = Field(default=None, ge=1)
     use_mcp_tools: bool = Field(default=True)
+    use_rag: bool = Field(default=True)
+    paper_ids: list[int] | None = Field(default=None)
+    top_k: int | None = Field(default=None, ge=1, le=20)
 
     @field_validator("message")
     @classmethod
@@ -140,6 +198,19 @@ class ChatRequest(BaseModel):
         if not cleaned:
             raise ValueError("Message cannot be blank.")
         return cleaned
+
+    @field_validator("paper_ids")
+    @classmethod
+    def deduplicate_paper_ids(cls, value: list[int] | None) -> list[int] | None:
+        if value is None:
+            return None
+        deduped: list[int] = []
+        for pid in value:
+            if pid < 1:
+                raise ValueError("paper_ids entries must be positive integers.")
+            if pid not in deduped:
+                deduped.append(pid)
+        return deduped
 
 
 class ChatResponse(BaseModel):
@@ -150,6 +221,7 @@ class ChatResponse(BaseModel):
     reply: str
     model: str
     tool_executions: list[ToolExecutionRecord] = Field(default_factory=list)
+    rag_sources: list[RetrievedChunkSchema] = Field(default_factory=list)
     rounds_used: int
     discovered_tools_count: int
 
@@ -162,6 +234,7 @@ class ChatMessageResponse(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     tool_executions: list[ToolExecutionRecord] = Field(default_factory=list)
+    rag_sources: list[RetrievedChunkSchema] = Field(default_factory=list)
     model: str | None = None
     created_at: str
 

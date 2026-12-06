@@ -196,33 +196,38 @@ class GeminiMCPAdapter:
         contents: list[types.Content],
         config: types.GenerateContentConfig,
     ) -> Any:
-        try:
-            return await asyncio.wait_for(
-                generator.generate_content(
-                    model=self.settings.gemini_model,
-                    contents=contents,
-                    config=config,
-                ),
-                timeout=self.settings.gemini_timeout_seconds,
-            )
-        except asyncio.TimeoutError as exc:
-            raise LLMTimeoutError(
-                f"Gemini request timed out after {self.settings.gemini_timeout_seconds}s."
-            ) from exc
-        except genai_errors.APIError as exc:
-            message = str(exc)
-            status_code = getattr(exc, "code", None)
-            if status_code == 429 or "RESOURCE_EXHAUSTED" in message.upper() or "QUOTA" in message.upper():
-                raise LLMQuotaError(
-                    "Gemini API quota or rate limit exceeded. Please retry later.",
+        for attempt in range(2):
+            try:
+                return await asyncio.wait_for(
+                    generator.generate_content(
+                        model=self.settings.gemini_model,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=self.settings.gemini_timeout_seconds,
+                )
+            except asyncio.TimeoutError as exc:
+                raise LLMTimeoutError(
+                    f"Gemini request timed out after {self.settings.gemini_timeout_seconds}s."
+                ) from exc
+            except genai_errors.APIError as exc:
+                message = str(exc)
+                status_code = getattr(exc, "code", None)
+                if status_code == 429 or "RESOURCE_EXHAUSTED" in message.upper() or "QUOTA" in message.upper():
+                    raise LLMQuotaError(
+                        "Gemini API quota or rate limit exceeded. Please retry later.",
+                        details={"provider_code": status_code},
+                    ) from exc
+                if isinstance(status_code, int) and status_code >= 500 and attempt == 0:
+                    logger.warning("Transient Gemini 5xx error (%s); retrying once.", status_code)
+                    await asyncio.sleep(1.0)
+                    continue
+                raise LLMServiceError(
+                    f"Gemini API error: {message}",
                     details={"provider_code": status_code},
                 ) from exc
-            raise LLMServiceError(
-                f"Gemini API error: {message}",
-                details={"provider_code": status_code},
-            ) from exc
-        except Exception as exc:
-            raise LLMServiceError(f"Unexpected Gemini communication error: {exc}") from exc
+            except Exception as exc:
+                raise LLMServiceError(f"Unexpected Gemini communication error: {exc}") from exc
 
     async def run_chat(
         self,
@@ -230,6 +235,7 @@ class GeminiMCPAdapter:
         user_message: str,
         history: list[ChatMessageResponse] | None = None,
         use_mcp_tools: bool = True,
+        rag_context: str | None = None,
     ) -> AdapterChatResult:
         """Send a user prompt to Gemini, execute any requested MCP tools, and return the final answer."""
         generator = self._get_generator()
@@ -248,7 +254,10 @@ class GeminiMCPAdapter:
             system_instruction=_SYSTEM_INSTRUCTION,
             tools=gemini_tools,
         )
-        contents = _history_to_gemini_contents(history or [], user_message)
+        effective_message = (
+            f"{rag_context}\n\n[User Question]\n{user_message}" if rag_context else user_message
+        )
+        contents = _history_to_gemini_contents(history or [], effective_message)
         tool_executions: list[ToolExecutionRecord] = []
 
         for round_index in range(1, self.settings.gemini_max_tool_rounds + 1):

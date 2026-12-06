@@ -48,18 +48,31 @@ ResearchPilot is a modular, AI-powered research assistant built around the **Mod
 ### REST Endpoints
 
 - `GET /api/health` — Backend, SQLite, and MCP Host server connection status
-- `POST /api/chat` — AI research chat powered by Gemini + dynamic MCP tool calling
+- `POST /api/chat` — AI research chat with RAG retrieval (`use_rag`, `paper_ids`, `project_id`, `top_k`) + dynamic MCP tool calling
 - `GET /api/chat/conversations`, `GET /api/chat/conversations/{conversation_id}` — Persisted chat history
 - `POST /api/projects`, `GET /api/projects`, `GET /api/projects/{project_id}`, `DELETE /api/projects/{project_id}`
-- `POST /api/papers`, `GET /api/papers`, `GET /api/papers/{paper_id}`, `DELETE /api/papers/{paper_id}`
+- `POST /api/papers/upload` — Upload one or more `.pdf` files with validation and unique safe filenames
+- `POST /api/papers/{paper_id}/process` — Extract text/sections via Document Processing MCP server, chunk, embed, and index in ChromaDB
+- `GET /api/papers/{paper_id}/status` — Inspect paper processing status (`pending`, `processing`, `completed`, `ocr_required`, `failed`) and ChromaDB vector count
+- `POST /api/papers`, `GET /api/papers`, `GET /api/papers/{paper_id}`, `DELETE /api/papers/{paper_id}` (deletion also removes ChromaDB vectors and local PDF)
 - Swagger UI: `/docs` | ReDoc: `/redoc` | OpenAPI JSON: `/openapi.json`
+
+---
+
+## PDF Ingestion & RAG Pipeline
+
+1. **Upload (`POST /api/papers/upload`)**: Validates `.pdf` extension, `%PDF-` header, and size limit (`MAX_UPLOAD_SIZE_MB`), writes files with UUID-prefixed names under `UPLOAD_DIR`, and creates `pending` records in SQLite.
+2. **MCP Extraction & Chunking (`POST /api/papers/{paper_id}/process`)**: Reuses the `document_processing` MCP server (`read_pdf`, `extract_sections`) via `MCPClientManager`. Detects empty/scanned PDFs (`ocr_required`), extracts metadata/sections, and splits pages into overlapping chunks (`CHUNK_SIZE_CHARS`, `CHUNK_OVERLAP_CHARS`) preserving `paper_id`, `paper_title`, `page_number`, `chunk_index`, and `project_id`.
+3. **Gemini Embeddings & ChromaDB Storage**: Generates batch embeddings with `GEMINI_EMBEDDING_MODEL` (`gemini-embedding-001` by default, configurable in `.env`) and upserts into persistent local ChromaDB (`VECTOR_STORE_DIR`), deleting prior vectors for `paper_id` first to prevent duplicate indexing.
+4. **Grounded RAG Retrieval (`POST /api/chat`)**: Embeds the user question (`RETRIEVAL_QUERY`), queries ChromaDB filtered by `paper_ids` or `project_id`, injects retrieved excerpts with paper title and page number into Gemini's prompt, and returns grounded answers with `rag_sources`.
 
 ---
 
 ## Technology Stack
 
 - **Backend**: Python 3.11+, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, HTTPX
-- **AI / LLM**: Google GenAI SDK (`google-genai`) with dynamic MCP tool-calling adapter
+- **AI / LLM & Embeddings**: Google GenAI SDK (`google-genai`) with dynamic MCP tool-calling adapter and configurable embeddings (`gemini-embedding-001`)
+- **Vector Store**: Persistent local ChromaDB (`chromadb`)
 - **MCP**: Official Python MCP SDK (`mcp` v2.x, `MCPServer` + `ClientSession` over `stdio`)
 - **PDF Processing**: PyMuPDF (`pymupdf`)
 - **Database**: SQLite (`sqlite3`)
@@ -147,3 +160,4 @@ ResearchPilot/
 - **Stage 1**: Project initialization and GitHub setup — completed.
 - **Stage 2**: FastAPI backend, SQLite persistence, three independent MCP servers, Python MCP Host/Client, and automated tests — completed.
 - **Stage 3**: Google Gemini (`google-genai`) integration, dynamic Gemini-to-MCP tool-calling adapter, `POST /api/chat`, and SQLite conversation history — completed.
+- **Stage 4**: Multi-PDF upload, MCP-based extraction, page-preserving chunking, Gemini embeddings, persistent ChromaDB vector storage, and grounded RAG pipeline — completed.
