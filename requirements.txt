@@ -1,0 +1,2 @@
+# Delegates to backend/requirements.txt for unified installation from the repo root
+-r backend/requirements.txt
