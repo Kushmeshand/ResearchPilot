@@ -38,10 +38,12 @@ export function LibraryPage({ papers, projects, loading, onRefresh, notify }) {
     }
   };
 
-  const handleProcess = async (paperId) => {
+  const handleProcess = async (paperId, { isRetry = false } = {}) => {
     setProcessingId(paperId);
     try {
-      const res = await api.processPaper(paperId);
+      const res = isRetry
+        ? await api.retryIndexing(paperId)
+        : await api.processPaper(paperId);
       const status = res.paper.processing_status;
       if (status === "ocr_required") {
         notify("PDF appears scanned/empty and requires OCR.", "error");
@@ -244,8 +246,46 @@ export function LibraryPage({ papers, projects, loading, onRefresh, notify }) {
                         {paper.doi ? ` · DOI: ${paper.doi}` : ""}
                       </div>
                       {paper.processing_error && (
-                        <div className="alert warning" style={{ marginTop: 8, padding: "6px 9px" }}>
-                          {paper.processing_error}
+                        <div
+                          className={`alert ${
+                            paper.processing_error_code === "daily_quota_exhausted" ||
+                            paper.processing_error_code === "invalid_api_key"
+                              ? "error"
+                              : "warning"
+                          }`}
+                          style={{ marginTop: 8, padding: "7px 10px" }}
+                        >
+                          <div>
+                            <strong>
+                              {paper.processing_error_code === "daily_quota_exhausted"
+                                ? "Quota Exhausted: "
+                                : paper.processing_error_code === "invalid_api_key"
+                                  ? "Invalid API Key: "
+                                  : paper.processing_error_code === "temporary_rate_limit"
+                                    ? "Temporary Rate Limit: "
+                                    : ""}
+                            </strong>
+                            {paper.processing_error}
+                          </div>
+                          {paper.processing_error_code === "daily_quota_exhausted" && (
+                            <div style={{ fontSize: 12, marginTop: 4 }}>
+                              Action: Check your Gemini API quota/billing in Google AI Studio or wait for daily reset, then click <strong>Retry Indexing</strong>.
+                            </div>
+                          )}
+                          {paper.processing_error_code === "invalid_api_key" && (
+                            <div style={{ fontSize: 12, marginTop: 4 }}>
+                              Action: Update <code>GEMINI_API_KEY</code> in your backend environment and click <strong>Retry Indexing</strong>.
+                            </div>
+                          )}
+                          {paper.processing_error_code === "temporary_rate_limit" && (
+                            <div style={{ fontSize: 12, marginTop: 4 }}>
+                              Action: Wait{" "}
+                              {paper.retry_after_seconds
+                                ? `~${Math.ceil(paper.retry_after_seconds)}s`
+                                : "briefly"}{" "}
+                              and click <strong>Retry Indexing</strong> to resume remaining chunks.
+                            </div>
+                          )}
                         </div>
                       )}
                     </td>
@@ -268,8 +308,20 @@ export function LibraryPage({ papers, projects, loading, onRefresh, notify }) {
                     <td>
                       <div>{paper.total_pages != null ? `${paper.total_pages} pages` : "—"}</div>
                       <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                        {paper.chunk_count} chunks
+                        {paper.total_chunks > 0
+                          ? `${paper.embedded_chunks}/${paper.total_chunks} chunks indexed`
+                          : `${paper.chunk_count} chunks`}
                       </div>
+                      {paper.total_chunks > 0 && paper.embedded_chunks < paper.total_chunks && (
+                        <div className="progress-bar" style={{ marginTop: 4, height: 5 }}>
+                          <div
+                            className="progress-fill"
+                            style={{
+                              width: `${Math.round((paper.embedded_chunks / paper.total_chunks) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span className={`badge ${paper.processing_status}`}>
@@ -278,7 +330,17 @@ export function LibraryPage({ papers, projects, loading, onRefresh, notify }) {
                     </td>
                     <td>
                       <div className="row-wrap">
-                        {paper.local_pdf_filename && (
+                        {paper.local_pdf_filename && paper.processing_status === "failed" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            disabled={processingId === paper.id}
+                            onClick={() => handleProcess(paper.id, { isRetry: true })}
+                          >
+                            {processingId === paper.id ? "Retrying..." : "Retry Indexing"}
+                          </button>
+                        )}
+                        {paper.local_pdf_filename && paper.processing_status !== "failed" && (
                           <button
                             type="button"
                             className="btn btn-sm btn-primary"

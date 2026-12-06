@@ -32,12 +32,28 @@ CREATE TABLE IF NOT EXISTS papers (
     local_pdf_filename TEXT,
     processing_status TEXT NOT NULL DEFAULT 'pending',
     processing_error TEXT,
+    processing_error_code TEXT,
+    retry_after_seconds REAL,
     total_pages INTEGER,
+    total_chunks INTEGER NOT NULL DEFAULT 0,
+    embedded_chunks INTEGER NOT NULL DEFAULT 0,
     chunk_count INTEGER NOT NULL DEFAULT 0,
+    embedding_model TEXT,
     sections_json TEXT NOT NULL DEFAULT '[]',
     processed_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS paper_chunks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    paper_id INTEGER NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+    chunk_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    is_embedded INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(paper_id, chunk_id)
 );
 
 CREATE TABLE IF NOT EXISTS chat_conversations (
@@ -64,8 +80,13 @@ _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
     "papers": [
         ("processing_status", "TEXT NOT NULL DEFAULT 'pending'"),
         ("processing_error", "TEXT"),
+        ("processing_error_code", "TEXT"),
+        ("retry_after_seconds", "REAL"),
         ("total_pages", "INTEGER"),
+        ("total_chunks", "INTEGER NOT NULL DEFAULT 0"),
+        ("embedded_chunks", "INTEGER NOT NULL DEFAULT 0"),
         ("chunk_count", "INTEGER NOT NULL DEFAULT 0"),
+        ("embedding_model", "TEXT"),
         ("sections_json", "TEXT NOT NULL DEFAULT '[]'"),
         ("processed_at", "TEXT"),
     ],

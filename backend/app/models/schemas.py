@@ -124,8 +124,13 @@ class PaperResponse(BaseModel):
     local_pdf_filename: str | None = None
     processing_status: str = "pending"
     processing_error: str | None = None
+    processing_error_code: str | None = None
+    retry_after_seconds: float | None = None
     total_pages: int | None = None
+    total_chunks: int = 0
+    embedded_chunks: int = 0
     chunk_count: int = 0
+    embedding_model: str | None = None
     sections: list[PaperSectionSchema] = Field(default_factory=list)
     processed_at: str | None = None
     created_at: str
@@ -140,9 +145,14 @@ class PaperStatusResponse(BaseModel):
     local_pdf_filename: str | None = None
     processing_status: str
     processing_error: str | None = None
+    processing_error_code: str | None = None
+    retry_after_seconds: float | None = None
     total_pages: int | None = None
+    total_chunks: int = 0
+    embedded_chunks: int = 0
     chunk_count: int = 0
     vector_count: int = 0
+    embedding_model: str | None = None
     processed_at: str | None = None
 
 

@@ -7,6 +7,7 @@ import sqlite3
 
 from backend.app.core.database import get_db_connection
 from backend.app.core.exceptions import NotFoundError
+from backend.app.services.chunking import TextChunk
 from backend.app.models.schemas import (
     ChatMessageResponse,
     ConversationDetailResponse,
@@ -56,8 +57,13 @@ def _row_to_paper(row: sqlite3.Row) -> PaperResponse:
         local_pdf_filename=row["local_pdf_filename"],
         processing_status=row["processing_status"] or "pending",
         processing_error=row["processing_error"],
+        processing_error_code=row["processing_error_code"],
+        retry_after_seconds=row["retry_after_seconds"],
         total_pages=row["total_pages"],
+        total_chunks=row["total_chunks"] or 0,
+        embedded_chunks=row["embedded_chunks"] or 0,
         chunk_count=row["chunk_count"] or 0,
+        embedding_model=row["embedding_model"],
         sections=sections,
         processed_at=row["processed_at"],
         created_at=row["created_at"],
@@ -201,8 +207,13 @@ class PaperRepository:
         *,
         status: str,
         error: str | None = None,
+        error_code: str | None = None,
+        retry_after_seconds: float | None = None,
         total_pages: int | None = None,
+        total_chunks: int | None = None,
+        embedded_chunks: int | None = None,
         chunk_count: int | None = None,
+        embedding_model: str | None = None,
         processed_at: str | None = None,
     ) -> PaperResponse:
         now = _utc_now_iso()
@@ -212,13 +223,74 @@ class PaperRepository:
                 UPDATE papers
                 SET processing_status = ?,
                     processing_error = ?,
+                    processing_error_code = ?,
+                    retry_after_seconds = ?,
                     total_pages = COALESCE(?, total_pages),
+                    total_chunks = COALESCE(?, total_chunks),
+                    embedded_chunks = COALESCE(?, embedded_chunks),
                     chunk_count = COALESCE(?, chunk_count),
+                    embedding_model = COALESCE(?, embedding_model),
                     processed_at = COALESCE(?, processed_at),
                     updated_at = ?
                 WHERE id = ?
                 """,
-                (status, error, total_pages, chunk_count, processed_at, now, paper_id),
+                (
+                    status,
+                    error,
+                    error_code,
+                    retry_after_seconds,
+                    total_pages,
+                    total_chunks,
+                    embedded_chunks,
+                    chunk_count,
+                    embedding_model,
+                    processed_at,
+                    now,
+                    paper_id,
+                ),
+            )
+            conn.commit()
+            if cursor.rowcount == 0:
+                raise NotFoundError(f"Paper {paper_id} not found.")
+            row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+            assert row is not None
+            return _row_to_paper(row)
+
+    def save_extracted_metadata(
+        self,
+        paper_id: int,
+        *,
+        title: str,
+        authors: list[str],
+        abstract: str | None,
+        sections: list[dict[str, object]],
+        total_pages: int,
+        total_chunks: int,
+    ) -> PaperResponse:
+        now = _utc_now_iso()
+        with get_db_connection(self.db_path) as conn:
+            cursor = conn.execute(
+                """
+                UPDATE papers
+                SET title = ?,
+                    authors_json = ?,
+                    abstract = COALESCE(?, abstract),
+                    sections_json = ?,
+                    total_pages = ?,
+                    total_chunks = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    title,
+                    json.dumps(authors),
+                    abstract,
+                    json.dumps(sections),
+                    total_pages,
+                    total_chunks,
+                    now,
+                    paper_id,
+                ),
             )
             conn.commit()
             if cursor.rowcount == 0:
@@ -237,10 +309,17 @@ class PaperRepository:
         sections: list[dict[str, object]],
         total_pages: int,
         chunk_count: int,
+        total_chunks: int | None = None,
+        embedded_chunks: int | None = None,
+        embedding_model: str | None = None,
         status: str = "completed",
         error: str | None = None,
+        error_code: str | None = None,
+        retry_after_seconds: float | None = None,
     ) -> PaperResponse:
         now = _utc_now_iso()
+        resolved_total = chunk_count if total_chunks is None else total_chunks
+        resolved_embedded = chunk_count if embedded_chunks is None else embedded_chunks
         with get_db_connection(self.db_path) as conn:
             cursor = conn.execute(
                 """
@@ -250,9 +329,14 @@ class PaperRepository:
                     abstract = COALESCE(?, abstract),
                     sections_json = ?,
                     total_pages = ?,
+                    total_chunks = ?,
+                    embedded_chunks = ?,
                     chunk_count = ?,
+                    embedding_model = COALESCE(?, embedding_model),
                     processing_status = ?,
                     processing_error = ?,
+                    processing_error_code = ?,
+                    retry_after_seconds = ?,
                     processed_at = ?,
                     updated_at = ?
                 WHERE id = ?
@@ -263,9 +347,14 @@ class PaperRepository:
                     abstract,
                     json.dumps(sections),
                     total_pages,
+                    resolved_total,
+                    resolved_embedded,
                     chunk_count,
+                    embedding_model,
                     status,
                     error,
+                    error_code,
+                    retry_after_seconds,
                     now,
                     now,
                     paper_id,
@@ -274,6 +363,89 @@ class PaperRepository:
             conn.commit()
             if cursor.rowcount == 0:
                 raise NotFoundError(f"Paper {paper_id} not found.")
+            row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
+            assert row is not None
+            return _row_to_paper(row)
+
+    def save_chunks(self, paper_id: int, chunks: list[TextChunk]) -> None:
+        with get_db_connection(self.db_path) as conn:
+            conn.execute("DELETE FROM paper_chunks WHERE paper_id = ?", (paper_id,))
+            conn.executemany(
+                """
+                INSERT INTO paper_chunks (
+                    paper_id, chunk_id, page_number, chunk_index, text, is_embedded
+                )
+                VALUES (?, ?, ?, ?, ?, 0)
+                """,
+                [
+                    (paper_id, c.chunk_id, c.page_number, c.chunk_index, c.text)
+                    for c in chunks
+                ],
+            )
+            conn.commit()
+
+    def get_chunks(self, paper: PaperResponse) -> list[TextChunk]:
+        with get_db_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT chunk_id, page_number, chunk_index, text
+                FROM paper_chunks
+                WHERE paper_id = ?
+                ORDER BY chunk_index ASC
+                """,
+                (paper.id,),
+            ).fetchall()
+            return [
+                TextChunk(
+                    chunk_id=row["chunk_id"],
+                    paper_id=paper.id,
+                    paper_title=paper.title,
+                    project_id=paper.project_id,
+                    page_number=int(row["page_number"]),
+                    chunk_index=int(row["chunk_index"]),
+                    text=row["text"],
+                )
+                for row in rows
+            ]
+
+    def mark_chunks_embedded(
+        self,
+        paper_id: int,
+        chunk_ids: list[str],
+        *,
+        embedding_model: str,
+        total_chunks: int,
+    ) -> PaperResponse:
+        now = _utc_now_iso()
+        with get_db_connection(self.db_path) as conn:
+            if chunk_ids:
+                placeholders = ",".join("?" for _ in chunk_ids)
+                conn.execute(
+                    f"""
+                    UPDATE paper_chunks
+                    SET is_embedded = 1
+                    WHERE paper_id = ? AND chunk_id IN ({placeholders})
+                    """,
+                    (paper_id, *chunk_ids),
+                )
+            embedded_row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM paper_chunks WHERE paper_id = ? AND is_embedded = 1",
+                (paper_id,),
+            ).fetchone()
+            embedded_count = int(embedded_row["cnt"]) if embedded_row else 0
+            conn.execute(
+                """
+                UPDATE papers
+                SET total_chunks = ?,
+                    embedded_chunks = ?,
+                    chunk_count = ?,
+                    embedding_model = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (total_chunks, embedded_count, embedded_count, embedding_model, now, paper_id),
+            )
+            conn.commit()
             row = conn.execute("SELECT * FROM papers WHERE id = ?", (paper_id,)).fetchone()
             assert row is not None
             return _row_to_paper(row)

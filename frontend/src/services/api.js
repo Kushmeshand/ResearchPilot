@@ -55,6 +55,8 @@ export const api = {
     request(`/api/papers/${paperId}`, { method: "PATCH", body: JSON.stringify(payload) }),
   processPaper: (paperId) =>
     request(`/api/papers/${paperId}/process`, { method: "POST" }),
+  retryIndexing: (paperId) =>
+    request(`/api/papers/${paperId}/retry-indexing`, { method: "POST" }),
   getPaperStatus: (paperId) => request(`/api/papers/${paperId}/status`),
   deletePaper: (paperId) =>
     request(`/api/papers/${paperId}`, { method: "DELETE" }),

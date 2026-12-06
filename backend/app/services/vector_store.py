@@ -36,18 +36,21 @@ class ChromaVectorStore:
             metadata={"hnsw:space": "cosine"},
         )
 
-    def upsert_paper_chunks(
+    def get_paper_chunk_ids(self, paper_id: int) -> set[str]:
+        """Return the set of chunk IDs already indexed in ChromaDB for paper_id."""
+        existing = self._collection.get(where={"paper_id": paper_id}, include=[])
+        return set(existing.get("ids") or [])
+
+    def upsert_chunk_batch(
         self,
         *,
-        paper_id: int,
         chunks: list[TextChunk],
         embeddings: list[list[float]],
+        embedding_model: str | None = None,
     ) -> int:
-        """Replace all vectors for paper_id to guarantee idempotent, duplicate-free indexing."""
+        """Upsert a batch of chunks by deterministic chunk_id without duplicating existing vectors."""
         if len(chunks) != len(embeddings):
             raise ValueError("Number of chunks must match number of embeddings.")
-
-        self.delete_paper_vectors(paper_id)
         if not chunks:
             return 0
 
@@ -65,6 +68,8 @@ class ChromaVectorStore:
             }
             if chunk.project_id is not None:
                 meta["project_id"] = chunk.project_id
+            if embedding_model:
+                meta["embedding_model"] = embedding_model
             metadatas.append(meta)
 
         self._collection.upsert(
@@ -74,6 +79,27 @@ class ChromaVectorStore:
             metadatas=metadatas,
         )
         return len(chunks)
+
+    def upsert_paper_chunks(
+        self,
+        *,
+        paper_id: int,
+        chunks: list[TextChunk],
+        embeddings: list[list[float]],
+        embedding_model: str | None = None,
+    ) -> int:
+        """Replace all vectors for paper_id to guarantee idempotent, duplicate-free indexing."""
+        if len(chunks) != len(embeddings):
+            raise ValueError("Number of chunks must match number of embeddings.")
+
+        self.delete_paper_vectors(paper_id)
+        if not chunks:
+            return 0
+        return self.upsert_chunk_batch(
+            chunks=chunks,
+            embeddings=embeddings,
+            embedding_model=embedding_model,
+        )
 
     def delete_paper_vectors(self, paper_id: int) -> int:
         """Delete all stored chunks for a paper and return the number deleted."""

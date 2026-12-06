@@ -1,5 +1,6 @@
-"""PDF upload, MCP-based extraction, chunking, embedding, and vector indexing."""
+"""PDF upload, MCP-based extraction, chunking, checkpointed embedding, and vector indexing."""
 
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 from typing import Any
@@ -8,7 +9,7 @@ import uuid
 from fastapi import UploadFile
 
 from backend.app.core.config import Settings
-from backend.app.core.exceptions import AppError, BadRequestError, NotFoundError
+from backend.app.core.exceptions import AppError, BadRequestError
 from backend.app.models.schemas import (
     PaperCreate,
     PaperProcessResponse,
@@ -16,7 +17,7 @@ from backend.app.models.schemas import (
     PaperStatusResponse,
     PaperUploadResponse,
 )
-from backend.app.services.chunking import chunk_pdf_pages, has_extractable_text
+from backend.app.services.chunking import TextChunk, chunk_pdf_pages, has_extractable_text
 from backend.app.services.embeddings import GeminiEmbeddingService
 from backend.app.services.repository import PaperRepository, ProjectRepository
 from backend.app.services.vector_store import ChromaVectorStore
@@ -133,13 +134,8 @@ class PaperIngestionService:
 
         return PaperUploadResponse(uploaded=created_papers, count=len(created_papers))
 
-    async def process_paper(self, paper_id: int) -> PaperProcessResponse:
-        """Extract PDF text via Document Processing MCP server, chunk, embed, and index."""
-        paper = self.paper_repo.get_by_id(paper_id)
-        if not paper.local_pdf_filename:
-            raise BadRequestError(
-                f"Paper {paper_id} has no uploaded local PDF file to process."
-            )
+    async def _extract_and_store_chunks(self, paper: PaperResponse) -> tuple[PaperResponse, list[TextChunk]] | PaperProcessResponse:
+        """Extract text/sections via Document Processing MCP server and checkpoint chunks in SQLite."""
         if self.mcp_client is None:
             raise AppError(
                 "MCP client is not initialized; cannot run Document Processing MCP server.",
@@ -147,113 +143,221 @@ class PaperIngestionService:
                 status_code=503,
             )
 
-        self.paper_repo.set_processing_status(paper_id, status="processing", error=None)
+        read_result = await self.mcp_client.call_tool(
+            server_name="document_processing",
+            tool_name="read_pdf",
+            arguments={"filename": paper.local_pdf_filename},
+        )
+        if not isinstance(read_result, dict) or not read_result.get("success"):
+            err_msg = (
+                read_result.get("error")
+                if isinstance(read_result, dict)
+                else "Document Processing MCP server failed to read PDF."
+            )
+            raise AppError(
+                str(err_msg),
+                code="PDF_EXTRACTION_ERROR",
+                status_code=422,
+            )
+
+        pages = list(read_result.get("pages") or [])
+        total_pages = int(read_result.get("total_pages") or len(pages))
+        pdf_meta = dict(read_result.get("metadata") or {})
+
+        if total_pages == 0 or not has_extractable_text(pages):
+            self.vector_store.delete_paper_vectors(paper.id)
+            ocr_msg = (
+                "No extractable text found in PDF pages. This PDF appears to be empty "
+                "or image-scanned and requires OCR before indexing."
+            )
+            updated = self.paper_repo.update_processed_paper(
+                paper.id,
+                title=paper.title,
+                authors=paper.authors,
+                abstract=paper.abstract,
+                sections=[],
+                total_pages=total_pages,
+                chunk_count=0,
+                total_chunks=0,
+                embedded_chunks=0,
+                status="ocr_required",
+                error=ocr_msg,
+                error_code="ocr_required",
+            )
+            return PaperProcessResponse(paper=updated, vector_count=0)
+
+        sections_result = await self.mcp_client.call_tool(
+            server_name="document_processing",
+            tool_name="extract_sections",
+            arguments={"filename": paper.local_pdf_filename},
+        )
+        sections = (
+            list(sections_result.get("sections") or [])
+            if isinstance(sections_result, dict) and sections_result.get("success")
+            else []
+        )
+
+        extracted_title = (
+            str(pdf_meta.get("title") or "").strip()
+            or _extract_title_from_pages(pages)
+            or paper.title
+        )
+        extracted_authors = paper.authors or _parse_pdf_authors(pdf_meta.get("author"))
+        extracted_abstract = paper.abstract or _extract_abstract_from_sections(sections)
+
+        chunks = chunk_pdf_pages(
+            paper_id=paper.id,
+            paper_title=extracted_title,
+            project_id=paper.project_id,
+            pages=pages,
+            chunk_size=self.settings.chunk_size_chars,
+            chunk_overlap=self.settings.chunk_overlap_chars,
+        )
+
+        self.vector_store.delete_paper_vectors(paper.id)
+        self.paper_repo.save_chunks(paper.id, chunks)
+        updated_paper = self.paper_repo.save_extracted_metadata(
+            paper.id,
+            title=extracted_title,
+            authors=extracted_authors,
+            abstract=extracted_abstract,
+            sections=sections,
+            total_pages=total_pages,
+            total_chunks=len(chunks),
+        )
+        return updated_paper, chunks
+
+    async def process_paper(
+        self,
+        paper_id: int,
+        *,
+        force_reextract: bool = False,
+    ) -> PaperProcessResponse:
+        """Extract PDF text via MCP (or reuse preserved chunks), embed incrementally, and index."""
+        paper = self.paper_repo.get_by_id(paper_id)
+        if not paper.local_pdf_filename:
+            raise BadRequestError(
+                f"Paper {paper_id} has no uploaded local PDF file to process."
+            )
+
+        configured_model = self.settings.gemini_embedding_model
+        existing_vectors = self.vector_store.count_paper_vectors(paper_id)
+        if (
+            not force_reextract
+            and existing_vectors > 0
+            and paper.embedding_model
+            and paper.embedding_model != configured_model
+        ):
+            raise BadRequestError(
+                f"Paper {paper_id} already has {existing_vectors} ChromaDB vector(s) generated with "
+                f"'{paper.embedding_model}', which is incompatible with configured model "
+                f"'{configured_model}'. Keep the same embedding model or run a full re-extraction."
+            )
+
+        self.paper_repo.set_processing_status(
+            paper_id,
+            status="processing",
+            error=None,
+            error_code=None,
+            retry_after_seconds=None,
+        )
 
         try:
-            read_result = await self.mcp_client.call_tool(
-                server_name="document_processing",
-                tool_name="read_pdf",
-                arguments={"filename": paper.local_pdf_filename},
-            )
-            if not isinstance(read_result, dict) or not read_result.get("success"):
-                err_msg = (
-                    read_result.get("error")
-                    if isinstance(read_result, dict)
-                    else "Document Processing MCP server failed to read PDF."
-                )
-                raise AppError(
-                    str(err_msg),
-                    code="PDF_EXTRACTION_ERROR",
-                    status_code=422,
-                )
+            preserved_chunks = [] if force_reextract else self.paper_repo.get_chunks(paper)
+            if preserved_chunks:
+                chunks = preserved_chunks
+                current_paper = self.paper_repo.get_by_id(paper_id)
+            else:
+                extracted = await self._extract_and_store_chunks(paper)
+                if isinstance(extracted, PaperProcessResponse):
+                    return extracted
+                current_paper, chunks = extracted
 
-            pages = list(read_result.get("pages") or [])
-            total_pages = int(read_result.get("total_pages") or len(pages))
-            pdf_meta = dict(read_result.get("metadata") or {})
+            already_indexed_ids = self.vector_store.get_paper_chunk_ids(paper_id)
+            pending_chunks = [c for c in chunks if c.chunk_id not in already_indexed_ids]
+            completed_count = len(chunks) - len(pending_chunks)
 
-            if total_pages == 0 or not has_extractable_text(pages):
-                self.vector_store.delete_paper_vectors(paper_id)
-                ocr_msg = (
-                    "No extractable text found in PDF pages. This PDF appears to be empty "
-                    "or image-scanned and requires OCR before indexing."
-                )
-                updated = self.paper_repo.update_processed_paper(
+            # Sync SQLite progress for already-indexed chunks before running remaining batches
+            if already_indexed_ids:
+                self.paper_repo.mark_chunks_embedded(
                     paper_id,
-                    title=paper.title,
-                    authors=paper.authors,
-                    abstract=paper.abstract,
-                    sections=[],
-                    total_pages=total_pages,
-                    chunk_count=0,
-                    status="ocr_required",
-                    error=ocr_msg,
+                    [c.chunk_id for c in chunks if c.chunk_id in already_indexed_ids],
+                    embedding_model=configured_model,
+                    total_chunks=len(chunks),
                 )
-                return PaperProcessResponse(paper=updated, vector_count=0)
+            else:
+                self.paper_repo.set_processing_status(
+                    paper_id,
+                    status="processing",
+                    total_chunks=len(chunks),
+                    embedded_chunks=completed_count,
+                    chunk_count=completed_count,
+                )
 
-            sections_result = await self.mcp_client.call_tool(
-                server_name="document_processing",
-                tool_name="extract_sections",
-                arguments={"filename": paper.local_pdf_filename},
-            )
-            sections = (
-                list(sections_result.get("sections") or [])
-                if isinstance(sections_result, dict) and sections_result.get("success")
-                else []
-            )
+            if pending_chunks:
+                async for start, end, batch_vectors in self.embedding_service.iter_embed_batches(
+                    [c.text for c in pending_chunks],
+                    title=current_paper.title,
+                ):
+                    batch_chunks = pending_chunks[start:end]
+                    self.vector_store.upsert_chunk_batch(
+                        chunks=batch_chunks,
+                        embeddings=batch_vectors,
+                        embedding_model=configured_model,
+                    )
+                    self.paper_repo.mark_chunks_embedded(
+                        paper_id,
+                        [c.chunk_id for c in batch_chunks],
+                        embedding_model=configured_model,
+                        total_chunks=len(chunks),
+                    )
 
-            extracted_title = (
-                str(pdf_meta.get("title") or "").strip()
-                or _extract_title_from_pages(pages)
-                or paper.title
-            )
-            extracted_authors = paper.authors or _parse_pdf_authors(pdf_meta.get("author"))
-            extracted_abstract = paper.abstract or _extract_abstract_from_sections(sections)
-
-            chunks = chunk_pdf_pages(
-                paper_id=paper_id,
-                paper_title=extracted_title,
-                project_id=paper.project_id,
-                pages=pages,
-                chunk_size=self.settings.chunk_size_chars,
-                chunk_overlap=self.settings.chunk_overlap_chars,
-            )
-
-            embeddings = await self.embedding_service.embed_documents(
-                [chunk.text for chunk in chunks],
-                title=extracted_title,
-            )
-
-            indexed_count = self.vector_store.upsert_paper_chunks(
-                paper_id=paper_id,
-                chunks=chunks,
-                embeddings=embeddings,
-            )
-
-            updated = self.paper_repo.update_processed_paper(
+            final_vector_count = self.vector_store.count_paper_vectors(paper_id)
+            updated = self.paper_repo.set_processing_status(
                 paper_id,
-                title=extracted_title,
-                authors=extracted_authors,
-                abstract=extracted_abstract,
-                sections=sections,
-                total_pages=total_pages,
-                chunk_count=indexed_count,
                 status="completed",
                 error=None,
+                error_code=None,
+                retry_after_seconds=None,
+                total_chunks=len(chunks),
+                embedded_chunks=len(chunks),
+                chunk_count=final_vector_count,
+                embedding_model=configured_model,
+                processed_at=datetime.now(timezone.utc).isoformat(),
             )
-            return PaperProcessResponse(paper=updated, vector_count=indexed_count)
+            return PaperProcessResponse(paper=updated, vector_count=final_vector_count)
 
         except AppError as exc:
+            details = exc.details if isinstance(exc.details, dict) else {}
+            error_code = str(details.get("error_category") or exc.code.lower())
+            retry_after = details.get("retry_after_seconds")
+            preserved_vectors = self.vector_store.count_paper_vectors(paper_id)
+            preserved_total = len(self.paper_repo.get_chunks(self.paper_repo.get_by_id(paper_id)))
             self.paper_repo.set_processing_status(
                 paper_id,
                 status="failed",
                 error=exc.message,
+                error_code=error_code,
+                retry_after_seconds=float(retry_after) if retry_after is not None else None,
+                total_chunks=preserved_total if preserved_total > 0 else None,
+                embedded_chunks=preserved_vectors,
+                chunk_count=preserved_vectors,
             )
+            exc.details = {
+                **details,
+                "embedded_chunks": preserved_vectors,
+                "total_chunks": preserved_total,
+            }
             raise
         except MCPClientError as exc:
+            preserved_vectors = self.vector_store.count_paper_vectors(paper_id)
             self.paper_repo.set_processing_status(
                 paper_id,
                 status="failed",
                 error=str(exc),
+                error_code="mcp_processing_error",
+                embedded_chunks=preserved_vectors,
+                chunk_count=preserved_vectors,
             )
             raise AppError(
                 f"Document processing MCP error: {exc}",
@@ -261,15 +365,23 @@ class PaperIngestionService:
                 status_code=502,
             ) from exc
         except Exception as exc:
+            preserved_vectors = self.vector_store.count_paper_vectors(paper_id)
             self.paper_repo.set_processing_status(
                 paper_id,
                 status="failed",
                 error=str(exc),
+                error_code="embedding_failed",
+                embedded_chunks=preserved_vectors,
+                chunk_count=preserved_vectors,
             )
             raise
 
+    async def retry_indexing(self, paper_id: int) -> PaperProcessResponse:
+        """Resume indexing for a failed/pending paper using preserved chunks and embeddings."""
+        return await self.process_paper(paper_id, force_reextract=False)
+
     def get_paper_status(self, paper_id: int) -> PaperStatusResponse:
-        """Return processing status and current ChromaDB vector count for a paper."""
+        """Return processing status, progress counts, and ChromaDB vector count for a paper."""
         paper = self.paper_repo.get_by_id(paper_id)
         vector_count = self.vector_store.count_paper_vectors(paper_id)
         return PaperStatusResponse(
@@ -278,9 +390,14 @@ class PaperIngestionService:
             local_pdf_filename=paper.local_pdf_filename,
             processing_status=paper.processing_status,
             processing_error=paper.processing_error,
+            processing_error_code=paper.processing_error_code,
+            retry_after_seconds=paper.retry_after_seconds,
             total_pages=paper.total_pages,
+            total_chunks=paper.total_chunks,
+            embedded_chunks=max(paper.embedded_chunks, vector_count),
             chunk_count=paper.chunk_count,
             vector_count=vector_count,
+            embedding_model=paper.embedding_model,
             processed_at=paper.processed_at,
         )
 

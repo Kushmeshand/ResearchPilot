@@ -49,10 +49,17 @@ class DatabaseError(AppError):
 
 
 class ConfigurationError(AppError):
-    """Raised when required backend configuration such as an API key is missing."""
+    """Raised when required backend configuration such as an API key is missing or invalid."""
 
-    def __init__(self, message: str, details: Any = None) -> None:
-        super().__init__(message, code="CONFIGURATION_ERROR", status_code=503, details=details)
+    def __init__(
+        self,
+        message: str,
+        details: Any = None,
+        *,
+        code: str = "CONFIGURATION_ERROR",
+        status_code: int = 503,
+    ) -> None:
+        super().__init__(message, code=code, status_code=status_code, details=details)
 
 
 class LLMQuotaError(AppError):

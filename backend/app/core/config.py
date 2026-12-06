@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = Field(default="gemini-embedding-001")
     gemini_timeout_seconds: float = Field(default=60.0, gt=0)
     gemini_max_tool_rounds: int = Field(default=5, ge=1, le=20)
+    embedding_batch_size: int = Field(default=10, ge=1, le=100)
+    embedding_batch_delay_seconds: float = Field(default=0.25, ge=0.0, le=10.0)
+    embedding_max_retries: int = Field(default=3, ge=0, le=10)
+    embedding_retry_base_delay: float = Field(default=2.0, ge=0.0, le=30.0)
+    embedding_max_retry_wait_seconds: float = Field(default=30.0, ge=0.0, le=120.0)
 
     max_upload_size_mb: int = Field(default=25, ge=1, le=200)
     chunk_size_chars: int = Field(default=1000, ge=200, le=8000)

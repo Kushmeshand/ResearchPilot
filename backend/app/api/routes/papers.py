@@ -113,8 +113,24 @@ async def update_paper(
     response_model=PaperProcessResponse,
     summary="Extract text via MCP, chunk, embed, and index a paper in ChromaDB",
 )
-async def process_paper(paper_id: int, request: Request) -> PaperProcessResponse:
-    return await _get_ingestion_service(request).process_paper(paper_id)
+async def process_paper(
+    paper_id: int,
+    request: Request,
+    force_reextract: bool = Query(default=False),
+) -> PaperProcessResponse:
+    return await _get_ingestion_service(request).process_paper(
+        paper_id,
+        force_reextract=force_reextract,
+    )
+
+
+@router.post(
+    "/{paper_id}/retry-indexing",
+    response_model=PaperProcessResponse,
+    summary="Retry ChromaDB indexing for a failed paper while preserving completed chunks and embeddings",
+)
+async def retry_paper_indexing(paper_id: int, request: Request) -> PaperProcessResponse:
+    return await _get_ingestion_service(request).retry_indexing(paper_id)
 
 
 @router.get(
