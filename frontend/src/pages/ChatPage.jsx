@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../services/api";
+import { MarkdownRenderer } from "../components/MarkdownRenderer";
 
 export function ChatPage({
   papers,
@@ -242,33 +243,58 @@ export function ChatPage({
                   /insufficient|not contain|no indexed/i.test(msg.content);
                 return (
                   <div key={msg.id} className={`msg-bubble ${msg.role}`}>
-                    <div>{msg.content}</div>
+                    {msg.role === "assistant" ? (
+                      <MarkdownRenderer content={msg.content} />
+                    ) : (
+                      <div className="user-msg-text">{msg.content}</div>
+                    )}
 
                     {insufficientNotice && (
-                      <div className="alert warning" style={{ marginTop: 8, padding: "6px 10px" }}>
+                      <div className="alert warning" style={{ marginTop: 10, padding: "7px 10px" }}>
                         Insufficient grounded evidence detected for part or all of this question.
                       </div>
                     )}
 
                     {msg.rag_sources?.length > 0 && (
-                      <div className="evidence-box">
-                        <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                          Retrieved RAG Sources ({msg.rag_sources.length})
+                      <section className="sources-section" aria-label="Retrieved RAG Sources">
+                        <div className="sources-header">
+                          Sources ({msg.rag_sources.length})
                         </div>
                         <div className="stack-sm">
-                          {msg.rag_sources.map((src, i) => (
-                            <div key={`${src.paper_id}-${src.chunk_index}-${i}`}>
-                              <span className="badge accent">
-                                {src.paper_title} · p. {src.page_number} · score {src.similarity_score}
-                              </span>
-                              <div style={{ color: "var(--text-secondary)", marginTop: 3 }}>
-                                {src.excerpt.slice(0, 220)}
-                                {src.excerpt.length > 220 ? "…" : ""}
+                          {msg.rag_sources.map((src, i) => {
+                            const matchedPaper = papers.find((p) => p.id === src.paper_id);
+                            const sourceUrl = matchedPaper?.pdf_url || (matchedPaper?.doi ? `https://doi.org/${matchedPaper.doi}` : null);
+                            return (
+                              <div key={`${src.paper_id}-${src.chunk_index}-${i}`} className="source-item">
+                                <div className="row-wrap" style={{ justifyContent: "space-between", gap: 8 }}>
+                                  <div className="row-wrap" style={{ gap: 6 }}>
+                                    {sourceUrl ? (
+                                      <a
+                                        href={sourceUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="badge accent"
+                                      >
+                                        {src.paper_title} ↗
+                                      </a>
+                                    ) : (
+                                      <span className="badge accent">{src.paper_title}</span>
+                                    )}
+                                    <span className="badge">p. {src.page_number}</span>
+                                  </div>
+                                  <span className="source-score">
+                                    Relevance: {(src.similarity_score * 100).toFixed(1)}%
+                                  </span>
+                                </div>
+                                <div className="source-excerpt">
+                                  {src.excerpt.slice(0, 240)}
+                                  {src.excerpt.length > 240 ? "…" : ""}
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
-                      </div>
+                      </section>
                     )}
 
                     {msg.tool_executions?.length > 0 && (

@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import dataclass
 import logging
+import re
 from typing import Any, Protocol
 
 from google import genai
@@ -22,12 +23,49 @@ from backend.mcp_client import DiscoveredTool, MCPClientError, MCPClientManager
 logger = logging.getLogger(__name__)
 
 _SYSTEM_INSTRUCTION = (
-    "You are ResearchPilot, an AI research assistant connected to real MCP tools for "
+    "You are ResearchPilot, an expert AI research assistant connected to real MCP tools for "
     "literature search (OpenAlex), local PDF processing (PyMuPDF), and strict citation "
-    "formatting/validation (IEEE and APA). When answering research, document, or citation "
-    "requests, call the appropriate MCP tools rather than guessing facts, paper metadata, "
-    "PDF contents, or citations. Never fabricate authors, titles, years, or DOIs."
+    "formatting/validation (IEEE, APA, and MLA).\n\n"
+    "### Grounding & Tool Rules\n"
+    "- When answering research, document, or citation requests, rely on retrieved document excerpts "
+    "or call the appropriate MCP tools rather than guessing facts, paper metadata, PDF contents, or citations.\n"
+    "- Never invent methods, results, statistics, authors, titles, years, DOIs, or page numbers.\n"
+    "- Every factual claim derived from retrieved papers must retain its exact source page reference, "
+    "such as `(Paper Title, p. 3)`.\n"
+    "- Preserve scientific terminology, units, and numerical values exactly as reported in the retrieved sources.\n"
+    "- If retrieved evidence is insufficient to answer any part of the question, state that explicitly.\n\n"
+    "### Formatting & Structure Rules\n"
+    "- Output clean, unescaped GitHub-Flavored Markdown (never output escaped characters like `\\*\\*` or `\\*`).\n"
+    "- Use clear descriptive headings (`##`, `###`) and organize multi-part answers into numbered sections.\n"
+    "- Use concise bullet points for supporting details and highlight key technical terms in **bold**.\n"
+    "- Use Markdown tables only when comparing multiple papers, methods, sensors, algorithms, or datasets.\n"
+    "- Keep explanations concise, readable, and technically rigorous.\n\n"
+    "### Research-Specific Templates (apply when relevant)\n"
+    "- **Methodology questions**: Organize by numbered research method, explaining each approach and its supporting page citations.\n"
+    "- **Sensor questions**: Include a clean Markdown comparison table (e.g., Sensor / Modality, Target Parameter, Key Performance / Characteristics, Source) when multiple sensors are discussed.\n"
+    "- **Research gap questions**: Separate **Identified Research Gaps** from **Suggested Future Work** into distinct sections.\n"
+    "- **Paper comparison**: Present a structured Markdown comparison table across relevant dimensions with inline page citations.\n"
+    "- **Summary questions**: Organize into **Overview**, **Key Findings**, **Methods**, and **Limitations** sections where supported by retrieved evidence."
 )
+
+_CODE_OR_MATH_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$)")
+_ESCAPED_MD_RE = re.compile(r"\\([*_#|`\[\]])")
+
+
+def normalize_markdown_reply(text: str) -> str:
+    """Unescape accidentally escaped Markdown markers outside code/math spans and tidy spacing."""
+    if not text:
+        return ""
+    parts = _CODE_OR_MATH_RE.split(text)
+    normalized_parts: list[str] = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            normalized_parts.append(part)
+        else:
+            normalized_parts.append(_ESCAPED_MD_RE.sub(r"\1", part))
+    cleaned = "".join(normalized_parts)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
 
 
 class AsyncContentGenerator(Protocol):
@@ -265,7 +303,7 @@ class GeminiMCPAdapter:
             function_calls = list(getattr(response, "function_calls", None) or [])
 
             if not function_calls:
-                reply_text = _extract_text_from_response(response)
+                reply_text = normalize_markdown_reply(_extract_text_from_response(response))
                 if not reply_text:
                     raise LLMServiceError("Gemini returned an empty response with no text or tool calls.")
                 return AdapterChatResult(

@@ -36,11 +36,13 @@ def format_rag_context(
     lines = [
         "[Retrieved Document Evidence]",
         (
-            "Use the excerpts below when answering questions about uploaded papers. "
-            "Cite supporting claims using the exact paper title and page number "
-            "(for example: `(Paper Title, p. 2)`). If these excerpts do not contain enough "
-            "information to answer the question, explicitly state that the retrieved "
-            "evidence is insufficient. Never invent page numbers, quotes, or citations."
+            "Answer strictly using the retrieved excerpts below when addressing uploaded papers. "
+            "Format the response using clean Markdown headings, numbered sections, bullet points, "
+            "bold technical terms, and comparison tables when comparing methods or sensors. "
+            "Cite every supporting claim with the exact paper title and page number "
+            "(for example: `(Paper Title, p. 2)`), and preserve exact scientific terms and numbers. "
+            "If these excerpts do not contain enough information, explicitly state that the retrieved "
+            "evidence is insufficient. Never invent page numbers, quotes, statistics, or citations."
         ),
         "",
     ]
