@@ -828,3 +828,82 @@ details.mcp-details summary {
     grid-template-columns: 1fr;
   }
 }
+
+/* Citation Manager metadata completeness & lookup UI */
+.cit-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.cit-field-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.cit-field-tag.set {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.cit-field-tag.missing {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.input.is-missing {
+  border-style: dashed;
+  background: #fffbeb;
+}
+
+.cit-completeness-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.cit-progress-track {
+  width: 100%;
+  height: 7px;
+  background: var(--border-color);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.cit-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.cit-progress-fill.ok {
+  background: #16a34a;
+}
+
+.cit-progress-fill.pending {
+  background: #d97706;
+}
+
+.cit-progress-fill.error {
+  background: #dc2626;
+}
+
+.cit-lookup-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}

@@ -123,7 +123,11 @@ export function App() {
             <AnalysisPage papers={papers} notify={notify} />
           )}
           {activePage === "citations" && (
-            <CitationPage papers={papers} notify={notify} />
+            <CitationPage
+              papers={papers}
+              notify={notify}
+              onPaperUpdated={refreshWorkspace}
+            />
           )}
         </main>
       </div>

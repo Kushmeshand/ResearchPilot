@@ -106,6 +106,9 @@ def validate_paper_metadata(
     venue: str | None = None,
     doi: str | None = None,
     url: str | None = None,
+    volume: str | None = None,
+    issue: str | None = None,
+    pages: str | None = None,
 ) -> dict[str, Any]:
     """Validate paper metadata completeness and formatting rules."""
     return check_paper_metadata(
@@ -115,6 +118,9 @@ def validate_paper_metadata(
         venue=venue,
         doi=doi,
         url=url,
+        volume=volume,
+        issue=issue,
+        pages=pages,
     )
 
 

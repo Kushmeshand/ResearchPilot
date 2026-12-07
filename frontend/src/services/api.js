@@ -121,4 +121,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  lookupCitationMetadata: (payload) =>
+    request("/api/citations/lookup-metadata", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

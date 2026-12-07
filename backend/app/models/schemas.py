@@ -83,6 +83,9 @@ class PaperCreate(BaseModel):
     doi: str | None = Field(default=None, max_length=255)
     abstract: str | None = Field(default=None, max_length=20000)
     pdf_url: str | None = Field(default=None, max_length=1000)
+    volume: str | None = Field(default=None, max_length=50)
+    issue: str | None = Field(default=None, max_length=50)
+    pages: str | None = Field(default=None, max_length=50)
     local_pdf_filename: str | None = Field(default=None, max_length=255)
 
     @field_validator("title")
@@ -121,6 +124,9 @@ class PaperResponse(BaseModel):
     doi: str | None = None
     abstract: str | None = None
     pdf_url: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
     local_pdf_filename: str | None = None
     processing_status: str = "pending"
     processing_error: str | None = None
@@ -279,6 +285,10 @@ class PaperUpdate(BaseModel):
     venue: str | None = Field(default=None, max_length=255)
     doi: str | None = Field(default=None, max_length=255)
     abstract: str | None = Field(default=None, max_length=20000)
+    pdf_url: str | None = Field(default=None, max_length=1000)
+    volume: str | None = Field(default=None, max_length=50)
+    issue: str | None = Field(default=None, max_length=50)
+    pages: str | None = Field(default=None, max_length=50)
 
 
 class ResearchSearchRequest(BaseModel):
@@ -302,6 +312,9 @@ class ResearchPaperResult(BaseModel):
     doi: str | None = None
     venue: str | None = None
     abstract: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
     cited_by_count: int | None = None
     is_open_access: bool = False
     open_access_status: str | None = None
@@ -356,6 +369,49 @@ class CitationGenerateResponse(BaseModel):
 
     validation: dict[str, Any]
     citations: dict[str, FormattedCitationItem]
+
+
+class MetadataLookupRequest(BaseModel):
+    """Payload for POST /api/citations/lookup-metadata."""
+
+    paper_id: int | None = Field(default=None, ge=1)
+    title: str | None = Field(default=None, max_length=500)
+    authors: list[str] | None = Field(default=None)
+    publication_year: int | None = Field(default=None, ge=1450, le=2100)
+    doi: str | None = Field(default=None, max_length=255)
+    source: Literal["auto", "crossref", "openalex"] = Field(default="auto")
+    apply_to_paper: bool = Field(default=False)
+
+
+class MetadataCandidateSummary(BaseModel):
+    """Retrieved external metadata record validated against input title/authors."""
+
+    source: Literal["crossref", "openalex"]
+    title: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    publication_year: int | None = None
+    venue: str | None = None
+    doi: str | None = None
+    url: str | None = None
+    volume: str | None = None
+    issue: str | None = None
+    pages: str | None = None
+
+
+class MetadataLookupResponse(BaseModel):
+    """Structured result of Crossref/OpenAlex metadata verification and lookup."""
+
+    found: bool
+    verified: bool
+    status: Literal["matched", "not_found", "verification_failed", "lookup_error"]
+    message: str
+    source_used: str | None = None
+    title_similarity: float | None = None
+    author_match: bool | None = None
+    filled_fields: list[str] = Field(default_factory=list)
+    metadata: MetadataCandidateSummary | None = None
+    updated_paper: PaperResponse | None = None
+    errors: list[str] = Field(default_factory=list)
 
 
 class ComparisonRequest(BaseModel):

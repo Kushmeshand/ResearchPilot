@@ -61,6 +61,9 @@ export function DiscoveryPage({ projects, notify, onSavedPaper }) {
         doi: paper.doi || null,
         abstract: paper.abstract || null,
         pdf_url: paper.open_access_pdf_url || paper.landing_page_url || null,
+        volume: paper.volume || null,
+        issue: paper.issue || null,
+        pages: paper.pages || null,
       });
       setSavedIds((prev) => ({ ...prev, [key]: true }));
       notify("Paper saved to library.", "success");

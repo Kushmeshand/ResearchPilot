@@ -70,6 +70,16 @@ def normalize_work(work: dict[str, Any]) -> dict[str, Any]:
         else None
     )
 
+    biblio = work.get("biblio") if isinstance(work.get("biblio"), dict) else {}
+    raw_vol = str(biblio.get("volume")).strip() if biblio.get("volume") else None
+    raw_issue = str(biblio.get("issue")).strip() if biblio.get("issue") else None
+    first_page = str(biblio.get("first_page")).strip() if biblio.get("first_page") else None
+    last_page = str(biblio.get("last_page")).strip() if biblio.get("last_page") else None
+    if first_page and last_page and first_page != last_page:
+        pages = f"{first_page}-{last_page}"
+    else:
+        pages = first_page or last_page
+
     return {
         "openalex_id": short_id,
         "openalex_url": raw_id,
@@ -78,6 +88,9 @@ def normalize_work(work: dict[str, Any]) -> dict[str, Any]:
         "publication_year": work.get("publication_year"),
         "doi": clean_doi,
         "venue": venue,
+        "volume": raw_vol or None,
+        "issue": raw_issue or None,
+        "pages": pages,
         "abstract": reconstruct_abstract(work.get("abstract_inverted_index")),
         "cited_by_count": work.get("cited_by_count"),
         "is_open_access": bool(open_access.get("is_oa")) if isinstance(open_access, dict) else False,

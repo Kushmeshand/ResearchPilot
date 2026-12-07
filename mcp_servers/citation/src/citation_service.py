@@ -80,6 +80,9 @@ def validate_paper_metadata(
     venue: str | None = None,
     doi: str | None = None,
     url: str | None = None,
+    volume: str | None = None,
+    issue: str | None = None,
+    pages: str | None = None,
 ) -> dict[str, Any]:
     """Validate paper metadata completeness and format without fabricating missing values."""
     clean_title = _clean_str(title)
@@ -87,6 +90,9 @@ def validate_paper_metadata(
     clean_venue = _clean_str(venue)
     clean_doi = _normalize_doi(doi)
     clean_url = _clean_str(url)
+    clean_volume = _clean_str(volume)
+    clean_issue = _clean_str(issue)
+    clean_pages = _clean_str(pages)
     parsed_year, year_error = _parse_year(publication_year)
 
     errors: list[str] = []
@@ -111,14 +117,59 @@ def validate_paper_metadata(
     if not clean_doi:
         missing_recommended.append("doi")
 
+    missing_optional: list[str] = []
+    if not clean_url:
+        missing_optional.append("url")
+    if not clean_volume:
+        missing_optional.append("volume")
+    if not clean_issue:
+        missing_optional.append("issue")
+    if not clean_pages:
+        missing_optional.append("pages")
+
+    field_presence = {
+        "title": bool(clean_title),
+        "authors": len(clean_authors) > 0,
+        "publication_year": parsed_year is not None,
+        "venue": bool(clean_venue),
+        "doi": bool(clean_doi),
+        "url": bool(clean_url),
+        "volume": bool(clean_volume),
+        "issue": bool(clean_issue),
+        "pages": bool(clean_pages),
+    }
+    populated_fields = [k for k, present in field_presence.items() if present]
+    all_missing_fields = [k for k, present in field_presence.items() if not present]
+    populated_count = len(populated_fields)
+    total_fields = len(field_presence)
+    completeness_pct = round((populated_count / total_fields) * 100)
+
     is_valid = len(missing_required) == 0 and len(errors) == 0
     is_complete = is_valid and len(clean_authors) > 0 and parsed_year is not None
+
+    if is_complete and clean_venue and (clean_doi or clean_url):
+        completeness_status = "complete"
+    elif is_complete:
+        completeness_status = "good"
+    elif clean_title and (clean_authors or parsed_year is not None or clean_venue or clean_doi):
+        completeness_status = "partial"
+    else:
+        completeness_status = "minimal"
 
     return {
         "is_valid": is_valid,
         "is_complete_for_citation": is_complete,
         "missing_required_fields": missing_required,
         "missing_recommended_fields": missing_recommended,
+        "missing_optional_fields": missing_optional,
+        "completeness": {
+            "populated_count": populated_count,
+            "total_fields": total_fields,
+            "percentage": completeness_pct,
+            "status": completeness_status,
+            "populated_fields": populated_fields,
+            "missing_fields": all_missing_fields,
+        },
         "errors": errors,
         "normalized_metadata": {
             "title": clean_title,
@@ -127,6 +178,9 @@ def validate_paper_metadata(
             "venue": clean_venue,
             "doi": clean_doi,
             "url": clean_url,
+            "volume": clean_volume,
+            "issue": clean_issue,
+            "pages": clean_pages,
         },
     }
 
@@ -168,6 +222,9 @@ def generate_ieee_citation(
         venue=venue,
         doi=doi,
         url=url,
+        volume=volume,
+        issue=issue,
+        pages=pages,
     )
     meta = validation["normalized_metadata"]
     missing = validation["missing_required_fields"] + validation["missing_recommended_fields"]
@@ -255,6 +312,9 @@ def generate_apa_citation(
         venue=venue,
         doi=doi,
         url=url,
+        volume=volume,
+        issue=issue,
+        pages=pages,
     )
     meta = validation["normalized_metadata"]
     missing = validation["missing_required_fields"] + validation["missing_recommended_fields"]
@@ -368,6 +428,9 @@ def generate_mla_citation(
         venue=venue,
         doi=doi,
         url=url,
+        volume=volume,
+        issue=issue,
+        pages=pages,
     )
     meta = validation["normalized_metadata"]
     missing = validation["missing_required_fields"] + validation["missing_recommended_fields"]

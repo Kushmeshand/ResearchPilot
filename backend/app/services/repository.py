@@ -54,6 +54,9 @@ def _row_to_paper(row: sqlite3.Row) -> PaperResponse:
         doi=row["doi"],
         abstract=row["abstract"],
         pdf_url=row["pdf_url"],
+        volume=row["volume"],
+        issue=row["issue"],
+        pages=row["pages"],
         local_pdf_filename=row["local_pdf_filename"],
         processing_status=row["processing_status"] or "pending",
         processing_error=row["processing_error"],
@@ -151,9 +154,10 @@ class PaperRepository:
                 """
                 INSERT INTO papers (
                     project_id, openalex_id, title, authors_json, publication_year,
-                    venue, doi, abstract, pdf_url, local_pdf_filename, created_at, updated_at
+                    venue, doi, abstract, pdf_url, volume, issue, pages,
+                    local_pdf_filename, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload.project_id,
@@ -165,6 +169,9 @@ class PaperRepository:
                     payload.doi,
                     payload.abstract,
                     payload.pdf_url,
+                    payload.volume,
+                    payload.issue,
+                    payload.pages,
                     payload.local_pdf_filename,
                     now,
                     now,
@@ -477,9 +484,41 @@ class PaperRepository:
             else existing.authors
         )
         next_year = data.get("publication_year", existing.publication_year)
-        next_venue = data.get("venue", existing.venue)
-        next_doi = data.get("doi", existing.doi)
-        next_abstract = data.get("abstract", existing.abstract)
+        next_venue = (
+            data["venue"].strip() or None
+            if "venue" in data and isinstance(data["venue"], str)
+            else data.get("venue", existing.venue)
+        )
+        next_doi = (
+            data["doi"].strip() or None
+            if "doi" in data and isinstance(data["doi"], str)
+            else data.get("doi", existing.doi)
+        )
+        next_abstract = (
+            data["abstract"].strip() or None
+            if "abstract" in data and isinstance(data["abstract"], str)
+            else data.get("abstract", existing.abstract)
+        )
+        next_pdf_url = (
+            data["pdf_url"].strip() or None
+            if "pdf_url" in data and isinstance(data["pdf_url"], str)
+            else data.get("pdf_url", existing.pdf_url)
+        )
+        next_volume = (
+            data["volume"].strip() or None
+            if "volume" in data and isinstance(data["volume"], str)
+            else data.get("volume", existing.volume)
+        )
+        next_issue = (
+            data["issue"].strip() or None
+            if "issue" in data and isinstance(data["issue"], str)
+            else data.get("issue", existing.issue)
+        )
+        next_pages = (
+            data["pages"].strip() or None
+            if "pages" in data and isinstance(data["pages"], str)
+            else data.get("pages", existing.pages)
+        )
 
         with get_db_connection(self.db_path) as conn:
             if next_project_id is not None:
@@ -500,6 +539,10 @@ class PaperRepository:
                     venue = ?,
                     doi = ?,
                     abstract = ?,
+                    pdf_url = ?,
+                    volume = ?,
+                    issue = ?,
+                    pages = ?,
                     updated_at = ?
                 WHERE id = ?
                 """,
@@ -511,6 +554,10 @@ class PaperRepository:
                     next_venue,
                     next_doi,
                     next_abstract,
+                    next_pdf_url,
+                    next_volume,
+                    next_issue,
+                    next_pages,
                     now,
                     paper_id,
                 ),
